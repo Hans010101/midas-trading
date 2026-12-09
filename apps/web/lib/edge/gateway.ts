@@ -130,6 +130,15 @@ export function isDocumentRequest(request: Request, url: URL): boolean {
 
 const ORIGIN_CACHE_CONTROL = 'x-edge-origin-cache-control'
 
+// Auth.js middleware attaches these to every guest page. Sign-in never relies on them:
+// next-auth/react fetches /api/auth/csrf (which sets the token) and passes callbackUrl.
+const AUTH_HOUSEKEEPING_COOKIE_RE = /^(?:__Host-|__Secure-)?authjs\.(?:csrf-token|callback-url)=/
+
+/** Set-Cookie values left after dropping Auth.js housekeeping cookies. */
+export function meaningfulSetCookies(headers: Headers): string[] {
+  return headers.getSetCookie().filter((cookie) => !AUTH_HOUSEKEEPING_COOKIE_RE.test(cookie))
+}
+
 /** Workers' per-colo cache (the DOM CacheStorage type does not know `default`). */
 function edgeCache(): Cache {
   return (caches as unknown as { default: Cache }).default
@@ -231,10 +240,11 @@ async function serveHtml(
   const cacheable =
     response.status === 200 &&
     (response.headers.get('content-type') ?? '').includes('text/html') &&
-    !response.headers.has('set-cookie')
+    meaningfulSetCookies(response.headers).length === 0
   if (!cacheable) return response
 
   const browser = new Response(response.body, response)
+  browser.headers.delete('set-cookie')
   const stored = browser.clone()
   stored.headers.set(ORIGIN_CACHE_CONTROL, response.headers.get('cache-control') ?? '')
   stored.headers.set('cache-control', `public, max-age=${ttl}`)

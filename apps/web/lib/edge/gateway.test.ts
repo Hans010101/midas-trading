@@ -5,6 +5,7 @@ import {
   htmlCacheKey,
   htmlCacheTtl,
   isDocumentRequest,
+  meaningfulSetCookies,
   renderLocale,
   sharedMaxAge,
 } from './gateway'
@@ -103,5 +104,16 @@ describe('sharedMaxAge', () => {
     expect(sharedMaxAge('no-store')).toBeNull()
     expect(sharedMaxAge('public, max-age=60')).toBeNull()
     expect(sharedMaxAge(null)).toBeNull()
+  })
+})
+
+describe('meaningfulSetCookies', () => {
+  it('ignores Auth.js housekeeping cookies only', () => {
+    const headers = new Headers()
+    headers.append('set-cookie', '__Host-authjs.csrf-token=abc; Path=/; HttpOnly; Secure')
+    headers.append('set-cookie', '__Secure-authjs.callback-url=https%3A%2F%2Fmidastrade.asia; Path=/')
+    expect(meaningfulSetCookies(headers)).toEqual([])
+    headers.append('set-cookie', '__Secure-authjs.session-token=xyz; Path=/')
+    expect(meaningfulSetCookies(headers)).toHaveLength(1)
   })
 })
