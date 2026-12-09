@@ -16,7 +16,10 @@
  *   只留标记点 + 地理分散的 priority 1 标签,避免糊成一团。
  */
 
+import { useEffect, useState } from 'react'
+
 import { useChartColors } from '@/lib/chart-colors'
+import { isMarketOpen } from '@/lib/market-sessions'
 import { cn } from '@/lib/utils'
 
 import { WORLD_DOTS } from './world-dots'
@@ -64,6 +67,8 @@ const NEAR = 9 // 左右贴点的水平偏移(viewBox 单位 · 刚好出标记�
 const MARKET_GEO: readonly MarketGeo[] = [
   // 美洲(各自孤立 · 贴点放)
   { symbol: '^GSPC', short: '标普', lng: -74, lat: 40.7, dx: -NEAR, dy: 0, align: 'right', priority: 1 },
+  { symbol: '^DJI', short: '道琼斯', lng: -81, lat: 33, dx: NEAR, dy: 0, align: 'left', priority: 2 },
+  { symbol: '^IXIC', short: '纳斯达克', lng: -122.4, lat: 37.8, dx: -NEAR, dy: 0, align: 'right', priority: 1 },
   { symbol: '^GSPTSE', short: '加拿大', lng: -79.4, lat: 43.6, dx: 0, dy: -11, align: 'center', priority: 2 },
   { symbol: '^BVSP', short: '巴西', lng: -46.6, lat: -23.5, dx: -NEAR, dy: 0, align: 'right', priority: 1 },
   // 欧洲簇(伦敦/巴黎/法兰克福/苏黎世极挤)· ★ 全图唯一用短线:伦敦+巴黎向左、DAX+瑞士向右,短线稍错开
@@ -87,18 +92,38 @@ const MARKET_GEO: readonly MarketGeo[] = [
 
 export type MapQuote = { name: string; changePct: number }
 
-type Marker = MarketGeo & { changePct: number; x: number; y: number }
+type Marker = MarketGeo & { changePct: number; x: number; y: number; open: boolean }
+
+// 开盘高亮(金黄):标记点换金色 + 呼吸光圈,标签变浅黄胶囊;未开盘保持原样。
+const OPEN_DOT = '#F5B700'
+
+/** 每分钟刷新一次当前时间,让开盘/收盘高亮随时钟切换。 */
+function useMinuteClock(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60_000)
+    return () => window.clearInterval(id)
+  }, [])
+  return now
+}
 
 export function WorldMap({ quotes }: { quotes: Map<string, MapQuote> }) {
   // ★暗黑 P3:陆地色 + 标记点描边按明暗取值(色相不动·只调明度)。
   const { isDark } = useChartColors()
   const land = isDark ? LAND_DARK : LAND_LIGHT
   const dotStroke = isDark ? '#121212' : '#fff' // 描边=与底同色勾边(浅:白底 / 暗:bg #121212)
+  const now = useMinuteClock()
   const markers: Marker[] = []
   for (const g of MARKET_GEO) {
     const q = quotes.get(g.symbol)
     if (!q) continue
-    markers.push({ ...g, changePct: q.changePct, x: projX(g.lng), y: projY(g.lat) })
+    markers.push({
+      ...g,
+      changePct: q.changePct,
+      x: projX(g.lng),
+      y: projY(g.lat),
+      open: isMarketOpen(g.symbol, now),
+    })
   }
 
   return (
@@ -134,8 +159,25 @@ export function WorldMap({ quotes }: { quotes: Map<string, MapQuote> }) {
                   className={lineCls}
                 />
               )}
-              <circle cx={m.x} cy={m.y} r={6.5} fill={color} opacity={0.16} />
-              <circle cx={m.x} cy={m.y} r={3} fill={color} stroke={dotStroke} strokeWidth={0.9} />
+              {m.open ? (
+                <>
+                  <circle
+                    cx={m.x}
+                    cy={m.y}
+                    r={7}
+                    fill={OPEN_DOT}
+                    opacity={0.35}
+                    className="animate-ping [transform-box:fill-box] [transform-origin:center] [animation-duration:2.4s]"
+                  />
+                  <circle cx={m.x} cy={m.y} r={6.5} fill={OPEN_DOT} opacity={0.22} />
+                  <circle cx={m.x} cy={m.y} r={3.4} fill={OPEN_DOT} stroke={dotStroke} strokeWidth={0.9} />
+                </>
+              ) : (
+                <>
+                  <circle cx={m.x} cy={m.y} r={6.5} fill={color} opacity={0.16} />
+                  <circle cx={m.x} cy={m.y} r={3} fill={color} stroke={dotStroke} strokeWidth={0.9} />
+                </>
+              )}
             </g>
           )
         })}
@@ -155,10 +197,20 @@ export function WorldMap({ quotes }: { quotes: Map<string, MapQuote> }) {
               className={cn(
                 'absolute flex items-center gap-1 whitespace-nowrap leading-none',
                 m.priority === 2 && 'hidden md:flex',
+                m.open &&
+                  'z-10 rounded-full border border-[#F2C230] bg-[#FFF6D1] px-1.5 py-[3px] shadow-[0_0_10px_rgba(245,183,0,0.35)] dark:border-[#F5B700]/70 dark:bg-[#F5B700]/15',
               )}
               style={{ left: `${leftPct}%`, top: `${topPct}%`, transform: `translate(${tx}, -50%)` }}
+              title={m.open ? '交易中' : undefined}
             >
-              <span className="text-[10px] text-muted-foreground md:text-xs">{m.short}</span>
+              <span
+                className={cn(
+                  'text-[10px] md:text-xs',
+                  m.open ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                )}
+              >
+                {m.short}
+              </span>
               <span
                 className={cn('font-mono text-[10px] font-semibold md:text-xs', up ? 'text-up' : 'text-down')}
               >
