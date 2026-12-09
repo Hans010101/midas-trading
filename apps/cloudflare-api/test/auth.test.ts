@@ -31,6 +31,7 @@ function apiRequest(
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function createTestSession(): Promise<{
@@ -410,19 +411,38 @@ describe('global market overview', () => {
       )
       .run()
 
+    // Crypto rows come live from the shared perpetual feed on the request path.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({
+        retCode: 0,
+        time: Date.parse('2026-07-26T09:05:00.000Z'),
+        result: {
+          list: [{ symbol: 'BTCUSDT', lastPrice: '47600', price24hPcnt: '0.01' }],
+        },
+      })),
+    )
+
     const response = await exports.default.fetch(
       apiRequest('/api/v1/overview/global'),
     )
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({
-      as_of: '2026-07-26T09:00:00.000Z',
       groups: [
         {
           category: 'index',
           items: [{ symbol: '^GSPC', last_point: 7_411.98 }],
         },
+        {
+          category: 'crypto',
+          items: [{ symbol: 'BTC/USDT', last_point: 47_600 }],
+        },
       ],
     })
+    const stored = await env.DB
+      .prepare("SELECT source FROM market_overview_quotes WHERE symbol = 'BTC/USDT'")
+      .first<{ source: string }>()
+    expect(stored?.source).toBe('perp')
     expect(response.headers.get('cache-control')).toContain('s-maxage=300')
   })
 })

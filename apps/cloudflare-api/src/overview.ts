@@ -189,6 +189,83 @@ async function fetchCryptoQuotes(): Promise<OverviewRow[]> {
   })
 }
 
+async function storeRows(
+  db: D1Database,
+  rows: readonly OverviewRow[],
+  source: 'yahoo' | 'perp',
+): Promise<void> {
+  if (rows.length === 0) return
+  const timestamp = Date.now()
+  await db.batch(
+    rows.map((row) =>
+      db
+        .prepare(
+          `INSERT INTO market_overview_quotes
+            (symbol, market, name, category, unit, quoted_at, last_point,
+             prev_close, change_point, change_pct, source, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(symbol) DO UPDATE SET
+             market = excluded.market,
+             name = excluded.name,
+             category = excluded.category,
+             unit = excluded.unit,
+             quoted_at = excluded.quoted_at,
+             last_point = excluded.last_point,
+             prev_close = excluded.prev_close,
+             change_point = excluded.change_point,
+             change_pct = excluded.change_pct,
+             source = excluded.source,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(
+          row.symbol,
+          row.market,
+          row.name,
+          row.category,
+          row.unit,
+          row.quoted_at,
+          row.last_point,
+          row.prev_close,
+          row.change_point,
+          row.change_pct,
+          source,
+          timestamp,
+        ),
+    ),
+  )
+}
+
+/**
+ * Crypto rows are fetched on the request path, which runs in the Singapore
+ * placement. Cron invocations are not placed: there Bybit refuses the egress and
+ * Kraken answered with HTTP 526 or stale prices, so the cron no longer fetches them.
+ * A stored row is reused only while it is recent.
+ */
+const CRYPTO_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000
+
+async function withLiveCrypto(
+  db: D1Database,
+  rows: readonly OverviewRow[],
+): Promise<OverviewRow[]> {
+  const others = rows.filter((row) => row.category !== 'crypto')
+  try {
+    const live = await fetchCryptoQuotes()
+    if (live.length > 0) {
+      await storeRows(db, live, 'perp').catch(() => undefined)
+      return [...others, ...live]
+    }
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: 'overview.crypto_live_failed',
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
+  }
+  const cutoff = Date.now() - CRYPTO_FALLBACK_MAX_AGE_MS
+  return [...others, ...rows.filter((row) => row.category === 'crypto' && row.quoted_at >= cutoff)]
+}
+
 async function mapWithConcurrency<T, R>(
   input: readonly T[],
   concurrency: number,
@@ -224,66 +301,13 @@ export async function refreshGlobalOverview(env: Env): Promise<{
     6,
     fetchYahooQuote,
   )
-  let cryptoRows: OverviewRow[] = []
-  let cryptoFailed = 0
-  try {
-    cryptoRows = await fetchCryptoQuotes()
-  } catch (error) {
-    cryptoFailed = 1
-    console.error(
-      JSON.stringify({
-        event: 'overview.crypto_refresh_failed',
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    )
-  }
   const yahooRows = yahooResults.flatMap((result) =>
     result.status === 'fulfilled' && result.value ? [result.value] : [],
   )
-  const rows = [...yahooRows, ...cryptoRows]
-  const timestamp = Date.now()
-  if (rows.length > 0) {
-    await env.DB.batch(
-      rows.map((row) =>
-        env.DB
-          .prepare(
-            `INSERT INTO market_overview_quotes
-              (symbol, market, name, category, unit, quoted_at, last_point,
-               prev_close, change_point, change_pct, source, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(symbol) DO UPDATE SET
-               market = excluded.market,
-               name = excluded.name,
-               category = excluded.category,
-               unit = excluded.unit,
-               quoted_at = excluded.quoted_at,
-               last_point = excluded.last_point,
-               prev_close = excluded.prev_close,
-               change_point = excluded.change_point,
-               change_pct = excluded.change_pct,
-               source = excluded.source,
-               updated_at = excluded.updated_at`,
-          )
-          .bind(
-            row.symbol,
-            row.market,
-            row.name,
-            row.category,
-            row.unit,
-            row.quoted_at,
-            row.last_point,
-            row.prev_close,
-            row.change_point,
-            row.change_pct,
-            row.category === 'crypto' ? 'perp' : 'yahoo',
-            timestamp,
-          ),
-      ),
-    )
-  }
+  const rows = yahooRows
+  await storeRows(env.DB, rows, 'yahoo')
   const failed =
-    yahooResults.filter((result) => result.status === 'rejected').length +
-    cryptoFailed
+    yahooResults.filter((result) => result.status === 'rejected').length
   console.log(
     JSON.stringify({
       event: 'overview.refresh_complete',
@@ -318,6 +342,7 @@ async function globalOverview(
     }
     rows = await readRows(env.DB)
   }
+  rows = await withLiveCrypto(env.DB, rows)
   const asOf = Math.max(...rows.map(({ quoted_at }) => quoted_at))
   const groups = CATEGORY_ORDER.flatMap((category) => {
     const items = rows
