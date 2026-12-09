@@ -1,20 +1,53 @@
 /**
- * 全球主要股指的常规交易时段（交易所当地时间 · 周一至周五）。
- * 只按时钟判断，不含各地节假日；午休时段视为未开盘。
+ * 全球主要股指的交易时段（交易所当地时间）。
+ *
+ * - regular  = 常规交易时段（指数本身在此时段计算）
+ * - extended = 延长交易时段（美股 23/5 夜盘 / 盘前 / 盘后、韩国盘后等），仍可交易
+ * 只按时钟判断，不含各地节假日；午休、每日停盘与周末视为休市。
+ *
+ * 规则来源（2026-12 核对）：
+ * - 美股：纳斯达克与 NYSE Arca 自 2026-12-06 起 23/5 交易 —— 美东周日 21:00 至周五 20:00，
+ *   每日 20:00–21:00 停盘；常规时段 09:30–16:00 不变。
+ * - 韩国 KRX：2026-09-14 起新增 16:00–20:00 连续竞价盘后。
+ * - 港股、伦敦、东京仍为原时段（港交所延长交易时段尚在征询）。
  */
-type Session = readonly [open: string, close: string]
+export type SessionKind = 'regular' | 'extended'
+type Session = readonly [open: string, close: string, kind?: SessionKind, label?: string]
 type Schedule = Readonly<{
   timeZone: string
+  /** 周一至周五默认时段 */
   sessions: readonly Session[]
-  /** 个别交易日时段不同（如印尼周五午休更长）· key = 0(周日)..6(周六) */
+  /** 按星期覆盖（0=周日..6=周六）；未覆盖的周末视为休市 */
   byWeekday?: Readonly<Partial<Record<number, readonly Session[]>>>
 }>
 
-const US: Schedule = { timeZone: 'America/New_York', sessions: [['09:30', '16:00']] }
+export type MarketSession =
+  | Readonly<{ status: 'closed' }>
+  | Readonly<{ status: SessionKind; label?: string }>
+
+const US_WEEKDAY: readonly Session[] = [
+  ['00:00', '04:00', 'extended', '夜盘'],
+  ['04:00', '09:30', 'extended', '盘前'],
+  ['09:30', '16:00', 'regular'],
+  ['16:00', '20:00', 'extended', '盘后'],
+  ['21:00', '24:00', 'extended', '夜盘'],
+]
+const US: Schedule = {
+  timeZone: 'America/New_York',
+  sessions: US_WEEKDAY,
+  byWeekday: {
+    0: [['21:00', '24:00', 'extended', '夜盘']],
+    5: US_WEEKDAY.slice(0, 4),
+  },
+}
 const EU_CONTINENT = (timeZone: string): Schedule => ({
   timeZone,
   sessions: [['09:00', '17:30']],
 })
+const SHANGHAI: Schedule = {
+  timeZone: 'Asia/Shanghai',
+  sessions: [['09:30', '11:30'], ['13:00', '15:00']],
+}
 
 export const MARKET_SCHEDULES: Readonly<Record<string, Schedule>> = {
   '^GSPC': US,
@@ -28,15 +61,12 @@ export const MARKET_SCHEDULES: Readonly<Record<string, Schedule>> = {
   '^SSMI': EU_CONTINENT('Europe/Zurich'),
   '^NSEI': { timeZone: 'Asia/Kolkata', sessions: [['09:15', '15:30']] },
   '^N225': { timeZone: 'Asia/Tokyo', sessions: [['09:00', '11:30'], ['12:30', '15:30']] },
-  '^KS11': { timeZone: 'Asia/Seoul', sessions: [['09:00', '15:30']] },
-  '000001.SS': {
-    timeZone: 'Asia/Shanghai',
-    sessions: [['09:30', '11:30'], ['13:00', '15:00']],
+  '^KS11': {
+    timeZone: 'Asia/Seoul',
+    sessions: [['09:00', '15:30'], ['16:00', '20:00', 'extended', '盘后']],
   },
-  '000300.SS': {
-    timeZone: 'Asia/Shanghai',
-    sessions: [['09:30', '11:30'], ['13:00', '15:00']],
-  },
+  '000001.SS': SHANGHAI,
+  '000300.SS': SHANGHAI,
   '^TWII': { timeZone: 'Asia/Taipei', sessions: [['09:00', '13:30']] },
   '^HSI': { timeZone: 'Asia/Hong_Kong', sessions: [['09:30', '12:00'], ['13:00', '16:00']] },
   '^STI': { timeZone: 'Asia/Singapore', sessions: [['09:00', '12:00'], ['13:00', '17:00']] },
@@ -72,12 +102,20 @@ function localClock(timeZone: string, at: Date): { weekday: number; minute: numb
   }
 }
 
-/** 该指数此刻是否处于常规交易时段；未配置的标的返回 false。 */
-export function isMarketOpen(symbol: string, at: Date = new Date()): boolean {
+/** 该指数此刻所处的交易时段；未配置的标的视为休市。 */
+export function getMarketSession(symbol: string, at: Date = new Date()): MarketSession {
   const schedule = MARKET_SCHEDULES[symbol]
-  if (!schedule) return false
+  if (!schedule) return { status: 'closed' }
   const { weekday, minute } = localClock(schedule.timeZone, at)
-  if (weekday === 0 || weekday === 6) return false
-  const sessions = schedule.byWeekday?.[weekday] ?? schedule.sessions
-  return sessions.some(([open, close]) => minute >= minutes(open) && minute < minutes(close))
+  const override = schedule.byWeekday?.[weekday]
+  const sessions = override ?? (weekday === 0 || weekday === 6 ? [] : schedule.sessions)
+  const hit = sessions.find(([open, close]) => minute >= minutes(open) && minute < minutes(close))
+  if (!hit) return { status: 'closed' }
+  const [, , kind = 'regular', label] = hit
+  return label ? { status: kind, label } : { status: kind }
+}
+
+/** 此刻是否可交易（常规或延长时段）。 */
+export function isMarketOpen(symbol: string, at: Date = new Date()): boolean {
+  return getMarketSession(symbol, at).status !== 'closed'
 }
