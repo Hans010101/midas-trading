@@ -89,11 +89,8 @@ export function newsCardHtml(candidate) {
 </html>`
 }
 
-async function captureMarketChart(page, symbol) {
-  const url = new URL('/crypto-preview', PUBLIC_WEB_URL)
-  url.searchParams.set('symbol', symbol)
-  await page.setViewportSize({ width: 1280, height: 920 })
-  await page.goto(url.toString(), { waitUntil: 'domcontentloaded', timeout: 60_000 })
+async function loadMarketChart(page, url) {
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const chart = page.locator('[data-social-chart="true"]').first()
   await chart.waitFor({ state: 'visible', timeout: 50_000 })
   const state = chart.locator('[data-kline-state]').first()
@@ -103,6 +100,22 @@ async function captureMarketChart(page, symbol) {
     await state.elementHandle(),
     { timeout: 50_000 },
   )
+  return { chart, state, status: await state.getAttribute('data-kline-state') }
+}
+
+async function captureMarketChart(page, symbol) {
+  const url = new URL('/crypto-preview', PUBLIC_WEB_URL)
+  url.searchParams.set('symbol', symbol)
+  await page.setViewportSize({ width: 1280, height: 920 })
+  let loaded = await loadMarketChart(page, url.toString())
+  // Upstream candle sources fail transiently; one fresh load after a pause
+  // saves the slot instead of rejecting the draft for 24 hours.
+  if (loaded.status === 'unavailable') {
+    console.log(`K 线暂不可用，5 秒后重试一次：${symbol}`)
+    await page.waitForTimeout(5_000)
+    loaded = await loadMarketChart(page, url.toString())
+  }
+  const { chart, state } = loaded
   requireReadyMarketChart(
     await state.getAttribute('data-kline-state'),
     await state.getAttribute('data-kline-bars'),

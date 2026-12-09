@@ -7,6 +7,13 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
+  // Run next to D1 (APAC) and outside the US: Bybit and OKX refuse US egress,
+  // so requests from US callers (GitHub runners screenshotting Square charts)
+  // otherwise fall through to Kraken, which lacks most altcoin perpetuals.
+  "placement": {
+    "mode": "targeted",
+    "region": "aws:ap-southeast-1"
+  },
   "ai": {
     "binding": "AI"
   },
