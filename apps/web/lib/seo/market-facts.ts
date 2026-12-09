@@ -125,3 +125,23 @@ export const TRADING_HOURS: Record<DetailMarket, string> = {
   hk:
     '港股交易时间为北京时间周一至周五 09:30–12:00、13:00–16:00，09:00–09:30 为开市前时段，16:00–16:10 为收市竞价，香港公众假期休市。',
 }
+
+const BAR_TIME_ZONE: Record<DetailMarket, string> = {
+  crypto: 'UTC',
+  us: 'America/New_York',
+  cn: 'Asia/Shanghai',
+  hk: 'Asia/Hong_Kong',
+}
+
+/** Trading day a daily bar belongs to, as YYYY-MM-DD in the market's own calendar. */
+export function barTradingDay(ts: string | null | undefined, market: DetailMarket): string | null {
+  if (!ts) return null
+  const date = new Date(ts)
+  if (Number.isNaN(date.getTime())) return null
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: BAR_TIME_ZONE[market],
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}

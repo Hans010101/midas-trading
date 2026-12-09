@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { computeSymbolFacts, formatBeijingTime, formatPct, formatPrice, type DailyBar } from './market-facts'
+import {
+  barTradingDay,
+  computeSymbolFacts, formatBeijingTime, formatPct, formatPrice, type DailyBar } from './market-facts'
 
 const bar = (close: number, i: number): DailyBar => ({
   ts: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
@@ -46,5 +48,14 @@ describe('formatting', () => {
     expect(formatPct(null)).toBe('—')
     expect(formatBeijingTime('2026-12-08T21:30:00Z')).toBe('2026-12-09 05:30')
     expect(formatBeijingTime('bad')).toBeNull()
+  })
+})
+
+describe('barTradingDay', () => {
+  it('dates a daily bar in the market calendar', () => {
+    expect(barTradingDay('2026-12-08T14:30:00.000Z', 'us')).toBe('2026-12-08')
+    expect(barTradingDay('2026-12-09T00:00:00.000Z', 'crypto')).toBe('2026-12-09')
+    expect(barTradingDay('2026-12-09T01:30:00.000Z', 'hk')).toBe('2026-12-09')
+    expect(barTradingDay(null, 'cn')).toBeNull()
   })
 })

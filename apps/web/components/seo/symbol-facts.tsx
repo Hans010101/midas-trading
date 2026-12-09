@@ -15,8 +15,8 @@ import {
   MARKET_LABEL,
   PRICE_UNIT,
   TRADING_HOURS,
+  barTradingDay,
   computeSymbolFacts,
-  formatBeijingTime,
   formatPct,
   formatPrice,
   type DailyBar,
@@ -52,22 +52,27 @@ export async function SymbolFacts({
   const payload = await loadDailyBars(market, symbol)
   const bars = payload?.items ?? []
   const facts = computeSymbolFacts(bars, market)
-  const asOf = formatBeijingTime(payload?.data_as_of ?? bars.at(-1)?.ts)
+  const day = barTradingDay(bars.at(-1)?.ts, market)
   const unit = PRICE_UNIT[market]
   const label = MARKET_LABEL[market]
   const crypto = market === 'crypto'
-  const dayWord = crypto ? '日' : '交易日'
+  const dayWord = crypto ? '日' : '个交易日'
   const pagePath = `/${market}/${symbol}`
   const peers = DETAIL_SYMBOLS[market].filter((s) => s.symbol !== symbol).slice(0, 12)
 
   const summary = facts
     ? [
-        `截至北京时间 ${asOf ?? '最近一次更新'}，${name}（${symbol}）最新价 ${formatPrice(facts.close)} ${unit}`,
+        day
+          ? crypto
+            ? `按 UTC ${day} 日线（当日尚未收盘），`
+            : `按 ${day} 交易日日线，`
+          : '',
+        `${name}（${symbol}）最新价 ${formatPrice(facts.close)} ${unit}`,
         facts.changePct === null
           ? ''
           : `，较前一${crypto ? '日（UTC）' : '交易日'}收盘 ${formatPct(facts.changePct)}`,
         `；当日区间 ${formatPrice(facts.dayLow)} – ${formatPrice(facts.dayHigh)}。`,
-        facts.change20Pct === null ? '' : `近 20 个${dayWord}累计 ${formatPct(facts.change20Pct)}，`,
+        facts.change20Pct === null ? '' : `近 20 ${dayWord}累计 ${formatPct(facts.change20Pct)}，`,
         `近一年区间 ${formatPrice(facts.yearLow)} – ${formatPrice(facts.yearHigh)}`,
         facts.yearPosition === null
           ? '。'
@@ -80,7 +85,7 @@ export async function SymbolFacts({
         ['最新价', `${formatPrice(facts.close)} ${unit}`],
         [crypto ? '较前一日' : '较前一交易日', formatPct(facts.changePct)],
         ['当日区间', `${formatPrice(facts.dayLow)} – ${formatPrice(facts.dayHigh)}`],
-        [`近 20 个${dayWord}`, formatPct(facts.change20Pct)],
+        [`近 20 ${dayWord}`, formatPct(facts.change20Pct)],
         ['近一年区间', `${formatPrice(facts.yearLow)} – ${formatPrice(facts.yearHigh)}`],
         ['一年区间位置', facts.yearPosition === null ? '—' : `${facts.yearPosition.toFixed(0)}%`],
       ]
