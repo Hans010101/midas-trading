@@ -5,7 +5,8 @@
  *  - /workbench 匿名可访问(未登录看 K 线 / 缠论 / AI 决策卡)· 需登录操作由组件 useRequireAuth() 弹引导
  *  - /account / /settings / /portfolio / /admin 强制登录;已登录访问 /login·/register → /global
  *
- * 访问埋点(网站访问看板 · PV/UV):
+ * 访问埋点(网站访问看板 · PV/UV)★2026-12 起 PV/UV 改由浏览器上报(见 components/track/visit-beacon.tsx),
+ *  此处只保留爬虫计数。以下为旧口径说明,留档:
  *  - 页面请求只到 web(Next)容器(Caddy 把 /api 路由到 FastAPI)→ ★只有这层看得到页面访问,
  *    故埋点放此(服务端 Edge · 非浏览器 JS · 关 JS / 拦截不失真)。
  *  - matcher 已天然排除 api / _next / 所有带扩展名的静态资源(js/css/png/woff/map);此处再补:
@@ -26,8 +27,6 @@ import { isCuratedSymbol, isDetailMarket } from '@/lib/seo/detail-symbols'
 import { NextResponse } from 'next/server'
 import type { NextFetchEvent, NextRequest } from 'next/server'
 
-import { midasTradingApiFetch } from '@/lib/server/midas-trading-api'
-import { BOT_RE, classifyCrawler, extractRefHost, isPrefetchRequest } from '@/lib/track/beacon-rules'
 
 // /workbench 不在保护列表 · 匿名可访问看图
 // /admin:未登录跳登录(仅 UX · 真正边界 = 后端 AdminDep 403,普通用户进页也只看到无权限提示)
@@ -35,9 +34,6 @@ const PROTECTED = ['/account', '/settings', '/portfolio', '/dashboard', '/admin'
 const AUTH_PAGES = ['/login', '/register']
 const articleSlugs = new Set(ACADEMY_ARTICLES.map(({ slug }) => slug))
 const stageSlugs = new Set(ACADEMY_STAGES.map(({ slug }) => slug))
-
-const VID_COOKIE = 'mid_vid'
-const VID_MAX_AGE = 60 * 60 * 24 * 365 // 1 年
 
 // 原路由保护逻辑(auth 包装 · 提供 req.auth)
 const runAuth = auth((req) => {
@@ -89,12 +85,6 @@ const runAuth = auth((req) => {
   return NextResponse.next({ request: { headers: requestHeaders } })
 })
 
-function randomVid(): string {
-  const b = new Uint8Array(16)
-  crypto.getRandomValues(b)
-  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
-}
-
 export default async function middleware(req: NextRequest, event: NextFetchEvent) {
   const host = req.headers.get('host')?.split(':', 1)[0]
   if (host === 'www.midastrade.asia') {
@@ -143,55 +133,7 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
 
   if (noindex) res.headers.set('X-Robots-Tag', 'noindex, follow')
 
-  // ── 访问埋点 · 仅页面文档 GET · 非重定向(<300)──
-  const ua = req.headers.get('user-agent') ?? ''
-  const postTrack = (path: string, body: Record<string, string>) => {
-    event.waitUntil(
-      midasTradingApiFetch(path, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      }).catch(() => {
-        // 埋点 fire-and-forget · 失败静默(绝不影响页面)
-      }),
-    )
-  }
-  const isGetOk = req.method === 'GET' && res.status < 300
-
-  // SEO 批6:AI/搜索爬虫计数(GEO 领先指标)· bot UA 独立于 PV 计。★只发 bot 名 · UA 不发。
-  //   爬虫不跑 Next 客户端、不会带预取头,故与下方 PV 的预取排除无关(爬虫计数不受 Bug B 修复影响)。
-  const bot = isGetOk ? classifyCrawler(ua) : null
-  if (bot) postTrack('/api/v1/track/crawler', { bot })
-
-  // ── 人类 PV/UV(排除 bot + ★排除 Next 预取)+ 来源归因 ──
-  //   ★Bug B:预取请求(next-router-prefetch 等)是推测加载、非真实浏览 → 不计 PV;
-  //   真软导航(点击)不带预取头 → isPrefetchRequest=false → 照常计 PV。
-  const isPageView = isGetOk && !bot && !BOT_RE.test(ua) && !isPrefetchRequest(req.headers)
-  if (isPageView) {
-    let vid = req.cookies.get(VID_COOKIE)?.value
-    if (!vid || vid.length < 8) {
-      vid = randomVid()
-      // ★ 用 headers.append 写 Set-Cookie:auth() 返回的是普通 Response(无 NextResponse.cookies
-      //   助手),res.cookies.set 会 TypeError → 全站 500。headers.append 在普通 Response 也生效。
-      const secure = process.env.NODE_ENV === 'production' ? '; Secure' : ''
-      res.headers.append(
-        'set-cookie',
-        `${VID_COOKIE}=${vid}; Path=/; Max-Age=${VID_MAX_AGE}; HttpOnly; SameSite=Lax${secure}`,
-      )
-    }
-    // SEO 批6:来源归因(★D8:只取 referer 域名 host + utm_source · 不取 path/query · 不发 IP/UA)
-    //   ★Bug A:selfHost 传 req.headers.get('host')(Caddy header_up Host {host} 正确透传 apex),
-    //   不传 req.nextUrl.hostname(standalone 下为内网 host → 站内跳转自指判断会失效)。
-    const refHost = extractRefHost(req.headers.get('referer'), req.headers.get('host'))
-    const utm = (req.nextUrl.searchParams.get('utm_source') ?? '').slice(0, 64)
-    postTrack('/api/v1/track/visit', {
-      visitor_id: vid,
-      ...(refHost ? { ref_host: refHost } : {}),
-      ...(utm ? { utm_source: utm } : {}),
-    })
-  }
+  // 访问埋点:爬虫计数在边缘缓存层(worker.ts),人类 PV/UV 由浏览器上报 /api/track/visit。
 
   return res
 }

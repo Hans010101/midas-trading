@@ -11,8 +11,11 @@
 import type { Metadata } from 'next'
 
 import { MarketHomePage } from '@/components/market-home/market-home-page'
+import { MarketOverviewFacts } from '@/components/seo/market-overview-facts'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
-export const dynamic = 'force-static'
+// Server-rendered market facts below the client page; guests get it from the edge cache.
+export const dynamic = 'force-dynamic'
 
 // SEO 批3:市场页独立 metadata · 短 title 由 layout 模板补「· 点金 Midas」。
 export const metadata: Metadata = {
@@ -20,7 +23,7 @@ export const metadata: Metadata = {
   description:
     '港股行情:恒生指数、恒生国企指数与主要成分股涨跌、成交额榜单。',
   alternates: { canonical: '/hk-market' },
-  openGraph: {
+  openGraph: { images: DEFAULT_OG_IMAGES,
     title: '港股行情 · 点金 Midas',
     description: '港股:恒生指数、国企指数、主要成分股涨跌与成交额榜。',
     url: '/hk-market',
@@ -28,5 +31,10 @@ export const metadata: Metadata = {
 }
 
 export default function HkMarketPage() {
-  return <MarketHomePage market="hk" />
+  return (
+    <>
+      <MarketHomePage market="hk" />
+      <MarketOverviewFacts scope="hk" />
+    </>
+  )
 }

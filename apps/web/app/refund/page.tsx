@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 
 import { LegalP, LegalPage } from '@/components/legal/legal-page'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const dynamic = 'force-static'
 
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
     canonical: '/refund',
     languages: { 'zh-CN': '/refund', en: '/en/refund', 'x-default': '/refund' },
   },
-  openGraph: { title: '免费服务说明 · Midas Trading', url: '/refund' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: '免费服务说明 · Midas Trading', url: '/refund' },
 }
 
 export default function RefundPage() {

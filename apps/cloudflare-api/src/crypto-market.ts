@@ -520,7 +520,8 @@ async function perpTickerFeed(): Promise<PerpTickerFeed> {
   }
 }
 
-async function perpTickerItems(): Promise<Ticker24h[]> {
+/** Normalized USDT perpetual tickers (Bybit, then Kraken Futures): the feed every crypto view shares. */
+export async function perpTickerItems(): Promise<Ticker24h[]> {
   return (await perpTickerFeed()).items
 }
 

@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { JsonLd } from '@/components/seo/json-ld'
 import { PublicProse, PublicSiteShell } from '@/components/seo/public-site-shell'
 import { researchTeamSchema } from '@/lib/seo/schema'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'Midas Trading Research Team',
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
     canonical: '/en/research/team',
     languages: { 'zh-CN': '/research/team', en: '/en/research/team', 'x-default': '/research/team' },
   },
-  openGraph: { title: 'Midas Trading Research Team', url: '/en/research/team' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Midas Trading Research Team', url: '/en/research/team' },
 }
 
 export default function EnglishResearchTeamPage() {

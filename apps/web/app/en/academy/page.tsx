@@ -3,6 +3,7 @@ import Link from 'next/link'
 
 import { PublicSiteShell } from '@/components/seo/public-site-shell'
 import { getAcademyArticles, getAcademyStages } from '@/content/academy/localized-catalog'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'Academy · 118 free trading lessons',
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
     canonical: '/en/academy',
     languages: { 'zh-CN': '/academy', en: '/en/academy', 'x-default': '/academy' },
   },
-  openGraph: { title: 'Midas Academy · 118 free trading lessons', url: '/en/academy' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Midas Academy · 118 free trading lessons', url: '/en/academy' },
 }
 
 export default function EnglishAcademyPage() {

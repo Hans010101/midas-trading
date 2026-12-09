@@ -49,16 +49,23 @@ const SHANGHAI: Schedule = {
   sessions: [['09:30', '11:30'], ['13:00', '15:00']],
 }
 
+const HONG_KONG: Schedule = {
+  timeZone: 'Asia/Hong_Kong',
+  sessions: [['09:30', '12:00'], ['13:00', '16:00']],
+}
+
 export const MARKET_SCHEDULES: Readonly<Record<string, Schedule>> = {
   '^GSPC': US,
   '^DJI': US,
   '^IXIC': US,
+  '^RUT': US,
   '^GSPTSE': { timeZone: 'America/Toronto', sessions: [['09:30', '16:00']] },
   '^BVSP': { timeZone: 'America/Sao_Paulo', sessions: [['10:00', '17:00']] },
   '^FTSE': { timeZone: 'Europe/London', sessions: [['08:00', '16:30']] },
   '^FCHI': EU_CONTINENT('Europe/Paris'),
   '^GDAXI': EU_CONTINENT('Europe/Berlin'),
   '^SSMI': EU_CONTINENT('Europe/Zurich'),
+  '^STOXX50E': EU_CONTINENT('Europe/Berlin'),
   '^NSEI': { timeZone: 'Asia/Kolkata', sessions: [['09:15', '15:30']] },
   '^N225': { timeZone: 'Asia/Tokyo', sessions: [['09:00', '11:30'], ['12:30', '15:30']] },
   '^KS11': {
@@ -67,8 +74,10 @@ export const MARKET_SCHEDULES: Readonly<Record<string, Schedule>> = {
   },
   '000001.SS': SHANGHAI,
   '000300.SS': SHANGHAI,
+  '399001.SZ': SHANGHAI,
   '^TWII': { timeZone: 'Asia/Taipei', sessions: [['09:00', '13:30']] },
-  '^HSI': { timeZone: 'Asia/Hong_Kong', sessions: [['09:30', '12:00'], ['13:00', '16:00']] },
+  '^HSI': HONG_KONG,
+  '^HSCE': HONG_KONG,
   '^STI': { timeZone: 'Asia/Singapore', sessions: [['09:00', '12:00'], ['13:00', '17:00']] },
   '^JKSE': {
     timeZone: 'Asia/Jakarta',
@@ -116,6 +125,14 @@ export function getMarketSession(symbol: string, at: Date = new Date()): MarketS
 }
 
 /** 此刻是否可交易（常规或延长时段）。 */
+/** Chinese status word for a market: 交易中, 夜盘 / 盘前 / 盘后, 休市; null when the hours are unknown. */
+export function marketSessionLabel(symbol: string, at: Date = new Date()): string | null {
+  if (!MARKET_SCHEDULES[symbol]) return null
+  const session = getMarketSession(symbol, at)
+  if (session.status === 'closed') return '休市'
+  return session.status === 'extended' ? (session.label ?? '延长时段') : '交易中'
+}
+
 export function isMarketOpen(symbol: string, at: Date = new Date()): boolean {
   return getMarketSession(symbol, at).status !== 'closed'
 }

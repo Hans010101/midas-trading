@@ -12,7 +12,9 @@ import type { Metadata } from 'next'
 
 import { CryptoDetail } from '@/components/crypto-preview/crypto-detail'
 import { DetailSeoShell } from '@/components/seo/detail-seo-shell'
+import { SymbolFacts } from '@/components/seo/symbol-facts'
 import { DETAIL_SYMBOLS, getCuratedName } from '@/lib/seo/detail-symbols'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export function generateStaticParams() {
   return DETAIL_SYMBOLS.crypto.map((s) => ({ symbol: s.symbol }))
@@ -34,7 +36,7 @@ export async function generateMetadata({
     title,
     description,
     alternates: { canonical },
-    openGraph: { title, description, url: canonical },
+    openGraph: { images: DEFAULT_OG_IMAGES, title, description, url: canonical },
   }
 }
 
@@ -46,8 +48,11 @@ export default async function CryptoSymbolPage({
   const { symbol } = await params
   const name = getCuratedName('crypto', symbol) ?? symbol
   return (
-    <Suspense fallback={<DetailSeoShell market="crypto" symbol={symbol} name={name} />}>
-      <CryptoDetail symbol={symbol} />
-    </Suspense>
+    <>
+      <Suspense fallback={<DetailSeoShell market="crypto" symbol={symbol} name={name} />}>
+        <CryptoDetail symbol={symbol} />
+      </Suspense>
+      <SymbolFacts market="crypto" symbol={symbol} name={name} />
+    </>
   )
 }

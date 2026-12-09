@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 
 import { LegalH2, LegalP, LegalPage, LegalUL } from '@/components/legal/legal-page'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
     canonical: '/en/terms',
     languages: { 'zh-CN': '/terms', en: '/en/terms', 'x-default': '/terms' },
   },
-  openGraph: { title: 'Terms of Service · Midas Trading', url: '/en/terms' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Terms of Service · Midas Trading', url: '/en/terms' },
 }
 
 export default function EnglishTermsPage() {

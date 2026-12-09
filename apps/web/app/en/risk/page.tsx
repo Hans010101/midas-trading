@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 
 import { LegalH2, LegalP, LegalPage } from '@/components/legal/legal-page'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'Risk Notice',
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
     canonical: '/en/risk',
     languages: { 'zh-CN': '/risk', en: '/en/risk', 'x-default': '/risk' },
   },
-  openGraph: { title: 'Risk Notice · Midas Trading', url: '/en/risk' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Risk Notice · Midas Trading', url: '/en/risk' },
 }
 
 export default function EnglishRiskPage() {

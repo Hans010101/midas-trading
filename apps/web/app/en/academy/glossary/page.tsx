@@ -5,6 +5,7 @@ import { JsonLd } from '@/components/seo/json-ld'
 import { PublicSiteShell } from '@/components/seo/public-site-shell'
 import { getGlossary } from '@/lib/academy'
 import { buildGlossaryTermSet } from '@/lib/academy/glossary-schema'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'Trading Glossary · 88 essential terms',
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
     canonical: '/en/academy/glossary',
     languages: { 'zh-CN': '/academy/glossary', en: '/en/academy/glossary', 'x-default': '/academy/glossary' },
   },
-  openGraph: { title: 'Trading Glossary · Midas Academy', url: '/en/academy/glossary' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Trading Glossary · Midas Academy', url: '/en/academy/glossary' },
 }
 
 export default function EnglishGlossaryPage() {

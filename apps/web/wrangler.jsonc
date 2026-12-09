@@ -2,7 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "midas-trading",
   "account_id": "a828bebda1f352216c7d7da425bad17a",
-  "main": ".open-next/worker.js",
+  "main": "worker.ts",
   "workers_dev": true,
   "preview_urls": false,
   "compatibility_date": "2026-07-26",
@@ -10,6 +10,12 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+  "images": {
+    "binding": "IMAGES"
+  },
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
   },
   "observability": {
     "enabled": true

@@ -1,3 +1,4 @@
+import { perpTickerItems } from './crypto-market'
 import { HttpError, jsonResponse } from './http'
 
 type QuoteConfig = Readonly<{
@@ -72,14 +73,17 @@ const YAHOO_QUOTES: readonly QuoteConfig[] = [
   { symbol: '^OVX', name: '原油波动率', market: 'global', category: 'sentiment', unit: 'point' },
 ]
 
+// Same USDT perpetual feed as the crypto board, so the global overview and the
+// crypto pages never disagree. (Kraken spot returned prices ~20% off to the
+// Worker in 2026-12 while the exchange itself was fine.)
 const CRYPTO_QUOTES = [
-  ['XXBTZUSD', 'BTC/USDT', '比特币'],
-  ['XETHZUSD', 'ETH/USDT', '以太坊'],
-  ['SOLUSD', 'SOL/USDT', 'Solana'],
-  ['BNBUSD', 'BNB/USDT', 'BNB'],
-  ['XXRPZUSD', 'XRP/USDT', '瑞波XRP'],
-  ['TRXUSD', 'TRX/USDT', '波场TRX'],
-  ['XDGUSD', 'DOGE/USDT', '狗狗币'],
+  ['BTC/USDT', '比特币'],
+  ['ETH/USDT', '以太坊'],
+  ['SOL/USDT', 'Solana'],
+  ['BNB/USDT', 'BNB'],
+  ['XRP/USDT', '瑞波XRP'],
+  ['TRX/USDT', '波场TRX'],
+  ['DOGE/USDT', '狗狗币'],
 ] as const
 
 const CATEGORY_ORDER = ['index', 'commodity', 'forex', 'bond', 'sentiment', 'crypto'] as const
@@ -154,27 +158,11 @@ async function fetchYahooQuote(config: QuoteConfig): Promise<OverviewRow | null>
 }
 
 async function fetchCryptoQuotes(): Promise<OverviewRow[]> {
-  const url = new URL('https://api.kraken.com/0/public/Ticker')
-  url.searchParams.set(
-    'pair',
-    'XBTUSD,ETHUSD,SOLUSD,BNBUSD,XRPUSD,TRXUSD,DOGEUSD',
-  )
-  const response = await fetch(url, {
-    headers: { accept: 'application/json' },
-    signal: AbortSignal.timeout(8_000),
-  })
-  if (!response.ok) throw new Error(`Kraken: HTTP ${response.status}`)
-  const payload = (await response.json()) as {
-    error?: string[]
-    result?: Record<string, { c?: string[]; o?: string }>
-  }
-  if (payload.error && payload.error.length > 0) {
-    throw new Error(`Kraken: ${payload.error.join(', ')}`)
-  }
-  return CRYPTO_QUOTES.flatMap(([krakenSymbol, symbol, name]) => {
-    const quote = payload.result?.[krakenSymbol]
-    const last = Number(quote?.c?.[0])
-    const previous = Number(quote?.o)
+  const tickers = new Map((await perpTickerItems()).map((item) => [item.symbol, item]))
+  return CRYPTO_QUOTES.flatMap(([symbol, name]) => {
+    const quote = tickers.get(symbol)
+    const last = Number(quote?.last_price)
+    const previous = last / (1 + Number(quote?.change_pct_24h) / 100)
     const change = last - previous
     const changePct = (change / previous) * 100
     if (
@@ -287,7 +275,7 @@ export async function refreshGlobalOverview(env: Env): Promise<{
             row.prev_close,
             row.change_point,
             row.change_pct,
-            row.category === 'crypto' ? 'kraken' : 'yahoo',
+            row.category === 'crypto' ? 'perp' : 'yahoo',
             timestamp,
           ),
       ),

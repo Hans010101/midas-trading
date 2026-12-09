@@ -5,6 +5,7 @@
 import type { Metadata } from 'next'
 
 import { LegalH2, LegalP, LegalPage, LegalUL } from '@/components/legal/legal-page'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const dynamic = 'force-static'
 
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
     canonical: '/terms',
     languages: { 'zh-CN': '/terms', en: '/en/terms', 'x-default': '/terms' },
   },
-  openGraph: { title: '服务条款 · Midas Trading', url: '/terms' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: '服务条款 · Midas Trading', url: '/terms' },
 }
 
 export default function TermsPage() {

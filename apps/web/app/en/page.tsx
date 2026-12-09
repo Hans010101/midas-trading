@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { JsonLd } from '@/components/seo/json-ld'
 import { PublicSiteShell } from '@/components/seo/public-site-shell'
 import { organizationSchema, websiteSchema } from '@/lib/seo/schema'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
     canonical: '/en',
     languages: { 'zh-CN': '/', en: '/en', 'x-default': '/' },
   },
-  openGraph: { title: 'Midas Trading · AI-native market analysis', url: '/en' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Midas Trading · AI-native market analysis', url: '/en' },
 }
 
 const FEATURES = [

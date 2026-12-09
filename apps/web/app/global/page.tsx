@@ -1,7 +1,14 @@
 import { GlobalOverviewPage } from '@/components/global/global-overview-page'
+import { MarketOverviewFacts } from '@/components/seo/market-overview-facts'
 
-export const dynamic = 'force-static'
+// Server-rendered market facts below the client page; guests get it from the edge cache.
+export const dynamic = 'force-dynamic'
 
 export default function Page() {
-  return <GlobalOverviewPage />
+  return (
+    <>
+      <GlobalOverviewPage />
+      <MarketOverviewFacts scope="global" />
+    </>
+  )
 }

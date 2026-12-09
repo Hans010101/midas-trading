@@ -9,8 +9,10 @@ import { Suspense } from 'react'
 import type { Metadata } from 'next'
 
 import { DetailSeoShell } from '@/components/seo/detail-seo-shell'
+import { SymbolFacts } from '@/components/seo/symbol-facts'
 import { SpotDetail } from '@/components/spot-preview/spot-detail'
 import { DETAIL_SYMBOLS, getCuratedName } from '@/lib/seo/detail-symbols'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export function generateStaticParams() {
   return DETAIL_SYMBOLS.cn.map((s) => ({ symbol: s.symbol }))
@@ -32,7 +34,7 @@ export async function generateMetadata({
     title,
     description,
     alternates: { canonical },
-    openGraph: { title, description, url: canonical },
+    openGraph: { images: DEFAULT_OG_IMAGES, title, description, url: canonical },
   }
 }
 
@@ -44,8 +46,11 @@ export default async function CnSymbolPage({
   const { symbol } = await params
   const name = getCuratedName('cn', symbol) ?? symbol
   return (
-    <Suspense fallback={<DetailSeoShell market="cn" symbol={symbol} name={name} />}>
-      <SpotDetail market="cn" symbol={symbol} name={name} />
-    </Suspense>
+    <>
+      <Suspense fallback={<DetailSeoShell market="cn" symbol={symbol} name={name} />}>
+        <SpotDetail market="cn" symbol={symbol} name={name} />
+      </Suspense>
+      <SymbolFacts market="cn" symbol={symbol} name={name} />
+    </>
   )
 }

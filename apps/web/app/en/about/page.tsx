@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { JsonLd } from '@/components/seo/json-ld'
 import { PublicProse, PublicSiteShell } from '@/components/seo/public-site-shell'
 import { organizationSchema } from '@/lib/seo/schema'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'About',
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
     canonical: '/en/about',
     languages: { 'zh-CN': '/about', en: '/en/about', 'x-default': '/about' },
   },
-  openGraph: { title: 'About Midas Trading', url: '/en/about' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'About Midas Trading', url: '/en/about' },
 }
 
 export default function EnglishAboutPage() {

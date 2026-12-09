@@ -10,6 +10,7 @@
 import type { Metadata } from 'next'
 import { AcademyHomeContent } from '@/components/academy/academy-home-content'
 import { TopNav } from '@/components/layout/top-nav'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 // SEO 批3:训练营首页独立 metadata(此前吃全站模板)。
 export const metadata: Metadata = {
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
     canonical: '/academy',
     languages: { 'zh-CN': '/academy', en: '/en/academy', 'x-default': '/academy' },
   },
-  openGraph: {
+  openGraph: { images: DEFAULT_OG_IMAGES,
     title: '交易训练营 · 118 篇免费教学 · 点金 Midas',
     description: '六阶系统教学 118 篇 + 88 条名词词典,从 K 线到缠论、合约。',
     url: '/academy',

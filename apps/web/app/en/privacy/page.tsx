@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 
 import { LegalH2, LegalP, LegalPage, LegalUL } from '@/components/legal/legal-page'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
     canonical: '/en/privacy',
     languages: { 'zh-CN': '/privacy', en: '/en/privacy', 'x-default': '/privacy' },
   },
-  openGraph: { title: 'Privacy Policy · Midas Trading', url: '/en/privacy' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Privacy Policy · Midas Trading', url: '/en/privacy' },
 }
 
 export default function EnglishPrivacyPage() {

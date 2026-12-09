@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { classifyCrawler, extractRefHost, isPrefetchRequest, normalizeHost } from './beacon-rules'
+import {
+  classifyCrawler,
+  extractRefHost,
+  isCountableVisit,
+  isPrefetchRequest,
+  normalizeHost,
+} from './beacon-rules'
 
 describe('normalizeHost', () => {
   it('小写 · 去端口 · 去 www', () => {
@@ -79,5 +85,31 @@ describe('classifyCrawler · 爬虫仍独立计数(不受 Bug B 影响)', () => 
   })
   it('真人浏览器 UA → null(不计爬虫)', () => {
     expect(classifyCrawler('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/120')).toBeNull()
+  })
+})
+
+describe('isCountableVisit · 浏览器上报后的二次过滤', () => {
+  const chrome =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
+
+  it('家宽 / 移动网络的普通浏览器 → 计入', () => {
+    expect(isCountableVisit({ userAgent: chrome, asOrganization: 'China Mobile' })).toBe(true)
+    expect(isCountableVisit({ userAgent: chrome, asOrganization: 'Cloudflare, Inc.' })).toBe(true)
+    expect(isCountableVisit({ userAgent: chrome })).toBe(true)
+  })
+
+  it('机房网络、扫描器、无头浏览器 → 不计', () => {
+    expect(isCountableVisit({ userAgent: chrome, asOrganization: 'DigitalOcean, LLC' })).toBe(false)
+    expect(isCountableVisit({ userAgent: chrome, asOrganization: 'EGIHosting' })).toBe(false)
+    expect(isCountableVisit({ userAgent: 'TLM-Audit-Scanner/2.0' })).toBe(false)
+    expect(
+      isCountableVisit({ userAgent: 'Mozilla/5.0 (l9scan/2.0.9373; +https://leakix.net)' }),
+    ).toBe(false)
+    expect(
+      isCountableVisit({
+        userAgent:
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/148.0 Safari/537.36',
+      }),
+    ).toBe(false)
   })
 })

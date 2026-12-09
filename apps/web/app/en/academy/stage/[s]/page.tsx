@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { PublicSiteShell } from '@/components/seo/public-site-shell'
 import { getAcademyArticles } from '@/content/academy/localized-catalog'
 import { getStage } from '@/lib/academy'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export async function generateMetadata({ params }: { params: Promise<{ s: string }> }): Promise<Metadata> {
   const { s } = await params
@@ -16,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ s: string
     title: `${stage.name} · Midas Academy`,
     description: stage.desc,
     alternates: { canonical: en, languages: { 'zh-CN': zh, en, 'x-default': zh } },
-    openGraph: { title: `${stage.name} · Midas Academy`, url: en },
+    openGraph: { images: DEFAULT_OG_IMAGES, title: `${stage.name} · Midas Academy`, url: en },
   }
 }
 

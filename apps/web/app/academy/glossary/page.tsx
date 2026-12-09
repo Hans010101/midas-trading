@@ -17,6 +17,7 @@ import { LOCALE_COOKIE } from '@/i18n/routing'
 import { JsonLd } from '@/components/seo/json-ld'
 import { getGlossary } from '@/lib/academy'
 import { buildGlossaryTermSet } from '@/lib/academy/glossary-schema'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 // SEO 批3:词典独立 metadata + DefinedTermSet JSON-LD(88 词条喂 AI 引擎抽取)。
 export async function generateMetadata(): Promise<Metadata> {
@@ -42,7 +43,7 @@ export async function generateMetadata(): Promise<Metadata> {
         'x-default': '/academy/glossary',
       },
     },
-    openGraph: {
+    openGraph: { images: DEFAULT_OG_IMAGES,
       title: english ? `${title} · Midas Trading` : `${title} · 点金 Midas`,
       description: english
         ? '88 essential trading terms, organized into 10 categories with concise definitions and expanded explanations.'

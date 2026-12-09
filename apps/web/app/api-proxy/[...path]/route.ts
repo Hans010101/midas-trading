@@ -17,6 +17,8 @@ async function proxy(request: NextRequest, context: RouteContext) {
   const pathname = `/${path.join('/')}`
   const incomingUrl = new URL(request.url)
   const isIndependentApi = isIndependentApiPath(pathname)
+  // Tracking endpoints trust internal callers only; browsers report through /api/track/visit.
+  if (pathname.startsWith('/api/v1/track/')) return new Response('Not found', { status: 404 })
   const upstreamUrl = new URL(pathname, INDEPENDENT_API_ORIGIN)
   upstreamUrl.search = incomingUrl.search
 

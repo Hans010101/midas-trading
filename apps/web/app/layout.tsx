@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 
 import { LocaleRuntimeProvider } from '@/components/i18n/locale-runtime-provider'
 import { LocalePreferenceSync } from '@/components/i18n/locale-preference-sync'
+import { VisitBeacon } from '@/components/track/visit-beacon'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { Locale } from '@/i18n/routing'
@@ -52,10 +53,11 @@ const jetbrainsMono = localFont({
 // + openGraph / twitter 卡(分享到 TG / X 出预览图)
 export const metadata: Metadata = {
   metadataBase: new URL(PRODUCTION_WEB_URL),
-  // SEO 批1:title 模板 —— 子页只写短 title,'%s · Midas Trading' 统一品牌后缀(防手写漂移);
+  // SEO 批1:title 模板 —— 子页只写短 title,中文页统一「· 点金 Midas」后缀(与运行时标题 hook 一致,
+  // 英文页由 app/en/layout.tsx 用「· Midas Trading」);
   // 未定义 title 的页面用 default(现状不变)。
   title: {
-    template: '%s · Midas Trading',
+    template: '%s · 点金 Midas',
     default: 'Midas Trading（点金 Midas）· AI 原生跨市场分析终端',
   },
   description:
@@ -70,11 +72,9 @@ export const metadata: Metadata = {
     locale: 'zh_CN',
     type: 'website',
   },
+  // 不写 title/description:子页继承本块时 X 会回落到该页自己的 og:title / og:description。
   twitter: {
     card: 'summary_large_image',
-    title: 'Midas Trading（点金 Midas）· AI 原生跨市场分析终端',
-    description:
-      '加密 · 美股 · A 股 · 港股四市场 AI 分析终端:AI 决策卡 · 缠论标注 · 策略研究。',
     images: ['/marketing/global.png'],
   },
 }
@@ -131,6 +131,7 @@ export default async function RootLayout({
               <QueryProvider>
                 <UiStoreProvider>
                   <LocalePreferenceSync />
+                  <VisitBeacon />
                   <TooltipProvider>
                     <span id="main-content" tabIndex={-1} className="sr-only" />
                     {children}

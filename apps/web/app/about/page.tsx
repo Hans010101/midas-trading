@@ -10,6 +10,7 @@
 import { LegalH2, LegalP, LegalPage } from '@/components/legal/legal-page'
 import { JsonLd } from '@/components/seo/json-ld'
 import { organizationSchema } from '@/lib/seo/schema'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const dynamic = 'force-static'
 
@@ -22,7 +23,7 @@ export const metadata = {
     canonical: '/about',
     languages: { 'zh-CN': '/about', en: '/en/about', 'x-default': '/about' },
   },
-  openGraph: { title: '关于 Midas Trading', url: '/about' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: '关于 Midas Trading', url: '/about' },
 }
 
 export default function AboutPage() {

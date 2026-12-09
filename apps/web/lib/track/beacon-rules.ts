@@ -89,3 +89,30 @@ export function isPrefetchRequest(headers: Headers): boolean {
   if (secPurpose && secPurpose.toLowerCase().includes('prefetch')) return true
   return false
 }
+
+/**
+ * 访问统计(2026-12 改版):页面访问改由浏览器在真实停留后上报 POST /api/track/visit。
+ * 服务端再按 UA 与来源网络二次过滤,把扫描器、无头浏览器和机房浏览器农场挡在 PV/UV 之外。
+ */
+export const AUTOMATION_UA_RE =
+  /headlesschrome|phantomjs|playwright|puppeteer|selenium|webdriver|electron\/|scanner|scan\/|audit|leakix|zgrab|nuclei|masscan|httpx|python|node-fetch|undici|libwww|scrapy/i
+
+// 机房 / 云主机网络(asOrganization 关键字)。★不含 Cloudflare / Akamai / Fastly:
+// iCloud 专用代理与 WARP 的真人用户从这些网络出站。
+const HOSTING_ORG_RE =
+  /amazon|aws|google cloud|microsoft|azure|digitalocean|linode|akamai connected cloud|ovh|hetzner|vultr|choopa|constant company|contabo|oracle|scaleway|online s\.a\.s|leaseweb|m247|datacamp|egihosting|techoff|hostinger|hostroyale|ionos|kamatera|tencent cloud|alibaba cloud|huawei cloud|zenlayer|psychz|cogent|colocrossing|quadranet|servers\.com|data ?cent(er|re)|hosting|\bvps\b|dedicated server/i
+
+export function isHostingNetwork(asOrganization: string | null | undefined): boolean {
+  return Boolean(asOrganization && HOSTING_ORG_RE.test(asOrganization))
+}
+
+/** 浏览器上报的访问是否计入人类 PV/UV。 */
+export function isCountableVisit(input: {
+  userAgent: string
+  asOrganization?: string | null
+}): boolean {
+  const ua = input.userAgent
+  if (!ua || !/^Mozilla\/5\.0 /.test(ua)) return false
+  if (BOT_RE.test(ua) || AUTOMATION_UA_RE.test(ua) || classifyCrawler(ua)) return false
+  return !isHostingNetwork(input.asOrganization)
+}

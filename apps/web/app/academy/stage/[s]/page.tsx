@@ -12,6 +12,7 @@ import type { Metadata } from 'next'
 
 import { StageList } from '@/components/academy/stage-list'
 import { ACADEMY_STAGES } from '@/content/academy/manifest'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export function generateStaticParams() {
   return ACADEMY_STAGES.map((s) => ({ s: s.slug }))
@@ -39,7 +40,7 @@ export async function generateMetadata({
         'x-default': canonical,
       },
     },
-    openGraph: { title, description: stage.desc, url: canonical },
+    openGraph: { images: DEFAULT_OG_IMAGES, title, description: stage.desc, url: canonical },
   }
 }
 

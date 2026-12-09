@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { PublicProse, PublicSiteShell } from '@/components/seo/public-site-shell'
+import { DEFAULT_OG_IMAGES } from '@/lib/seo/og'
 
 export const metadata: Metadata = {
   title: 'Research methodology and data transparency',
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
     canonical: '/en/research/methodology',
     languages: { 'zh-CN': '/research/methodology', en: '/en/research/methodology', 'x-default': '/research/methodology' },
   },
-  openGraph: { title: 'Research methodology · Midas Trading', url: '/en/research/methodology' },
+  openGraph: { images: DEFAULT_OG_IMAGES, title: 'Research methodology · Midas Trading', url: '/en/research/methodology' },
 }
 
 export default function EnglishMethodologyPage() {

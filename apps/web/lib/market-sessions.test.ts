@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { getMarketSession, isMarketOpen } from './market-sessions'
+import { getMarketSession, isMarketOpen, marketSessionLabel } from './market-sessions'
 
 const at = (iso: string) => new Date(iso)
 
@@ -65,5 +65,17 @@ describe('getMarketSession', () => {
 
   it('returns closed for symbols without a schedule', () => {
     expect(getMarketSession('BTC/USDT', at('2026-12-09T10:00:00+08:00'))).toEqual({ status: 'closed' })
+  })
+})
+
+describe('marketSessionLabel', () => {
+  it('names the session in Chinese and covers the index aliases', () => {
+    const usNight = new Date('2026-12-09T03:00:00Z') // 22:00 ET Tuesday
+    expect(marketSessionLabel('^RUT', usNight)).toBe('夜盘')
+    const hkNoon = new Date('2026-12-09T02:00:00Z') // 10:00 HKT
+    expect(marketSessionLabel('^HSCE', hkNoon)).toBe('交易中')
+    expect(marketSessionLabel('399001.SZ', hkNoon)).toBe('交易中')
+    expect(marketSessionLabel('^STOXX50E', hkNoon)).toBe('休市')
+    expect(marketSessionLabel('GC=F', hkNoon)).toBeNull()
   })
 })
