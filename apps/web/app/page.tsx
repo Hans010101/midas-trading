@@ -208,9 +208,12 @@ function Hero() {
             AI 原生金融分析终端
           </p>
           <h1 className="font-serif text-5xl font-bold leading-tight tracking-tight text-foreground lg:text-6xl">
-            四市通览
-            <span className="mx-2 text-midas-red">·</span>
-            <span className="text-midas-red">点石成金</span>
+            {/* 两段各自不折行:窄屏在「·」后换行,不会断成「点 / 石成金」。 */}
+            <span className="whitespace-nowrap">
+              四市通览
+              <span className="mx-2 text-midas-red">·</span>
+            </span>
+            <span className="whitespace-nowrap text-midas-red">点石成金</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-foreground/80 lg:text-lg">
             覆盖加密货币、美股、A 股与港股四大市场——AI 决策卡研判多空,沙盘看懂结构,研究室回测验证想法,虚拟资金零风险磨练交易直觉。

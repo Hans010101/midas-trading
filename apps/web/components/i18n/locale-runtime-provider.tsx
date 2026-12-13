@@ -11,7 +11,7 @@ import {
   useState,
 } from 'react'
 
-import type { Locale } from '@/i18n/routing'
+import { TIME_ZONE, type Locale } from '@/i18n/routing'
 import { getLocaleCookie, setLocaleCookie } from '@/lib/i18n/locale-cookie'
 import enMessages from '@/messages/en.json'
 import zhMessages from '@/messages/zh.json'
@@ -62,7 +62,7 @@ export function LocaleRuntimeProvider({
 
   return (
     <LocaleRuntimeContext.Provider value={value}>
-      <NextIntlClientProvider locale={locale} messages={messages}>
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone={TIME_ZONE}>
         {children}
         <CatalogTranslationBridge />
       </NextIntlClientProvider>

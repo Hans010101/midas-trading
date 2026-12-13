@@ -183,4 +183,42 @@ describe('Binance Square content operations', () => {
 
     expect(maximum).toBeLessThanOrEqual(2)
   })
+
+  it('falls back to the industry news snapshot when CoinDesk rate-limits the RSS fetch', async () => {
+    const now = Date.parse('2026-12-13T03:35:00Z')
+    const known = 'https://www.coindesk.com/markets/2026/12/13/bitcoin-known-story'
+    const fresh = 'https://www.coindesk.com/markets/2026/12/13/ether-etf-flows-turn-positive'
+    await env.DB.prepare(
+      `INSERT INTO social_content_events
+        (source,source_id,content_type,title,summary,source_url,symbols_json,score,occurred_at,ingested_at)
+       VALUES ('CoinDesk',?,'news','Bitcoin known story','Bitcoin known story',?,'["BTC"]',50,?,?)`,
+    ).bind(crypto.randomUUID(), known, now - 60_000, now - 60_000).run()
+    await env.DB.prepare(
+      `INSERT INTO industry_feed_snapshots(feed, checked_at, items_json) VALUES ('coindesk', ?, ?)
+       ON CONFLICT(feed) DO UPDATE SET checked_at = excluded.checked_at, items_json = excluded.items_json`,
+    ).bind(now, JSON.stringify([
+      { title: 'Bitcoin known story', link: known, occurredAt: now - 60_000 },
+      { title: 'Ether ETF flows turn positive as crypto funds recover', link: fresh, occurredAt: now - 120_000 },
+      { title: 'Stale bitcoin story', link: 'https://www.coindesk.com/markets/2026/12/01/old', occurredAt: now - 9 * 60 * 60_000 },
+    ])).run()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('coindesk.com')) return new Response('Too Many Requests', { status: 429 })
+      if (url.includes('api.llama.fi')) return Response.json({ total24h: 0, protocols: [] })
+      return new Response('<rss><channel></channel></rss>', { status: 200 })
+    })
+
+    await ingestSocialContent(env, now)
+
+    const rows = await env.DB.prepare(
+      `SELECT source_id, source_url FROM social_content_events WHERE source = 'CoinDesk' ORDER BY id`,
+    ).all<{ source_id: string; source_url: string }>()
+    expect(rows.results.map((row) => row.source_url)).toEqual([known, fresh])
+    expect(rows.results[1]!.source_id).toBe(fresh)
+    const health = await env.DB.prepare(
+      `SELECT status, last_inserted, last_error FROM social_source_health WHERE source = 'CoinDesk'`,
+    ).first<{ status: string; last_inserted: number; last_error: string }>()
+    expect(health).toMatchObject({ status: 'healthy', last_inserted: 1 })
+    expect(health!.last_error).toContain('HTTP 429')
+  })
 })

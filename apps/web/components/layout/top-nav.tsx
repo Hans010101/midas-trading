@@ -62,9 +62,11 @@ export function TopNav() {
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link href="/" className="flex shrink-0 items-center gap-2">
             <Image src="/brand/seal.png" alt="Midas 印章" width={24} height={24} priority />
-            <span className="font-serif text-lg font-bold text-midas-red">Midas</span>
+            {/* 手机上只留印章,把宽度让给市场 Tab */}
+            <span className="hidden font-serif text-lg font-bold text-midas-red sm:inline">Midas</span>
           </Link>
-          <MarketSwitcher />
+          {/* 手机上右缘渐隐,提示 Tab 可横滑,不再生硬切掉半个字 */}
+          <MarketSwitcher className="[mask-image:linear-gradient(to_right,black_80%,transparent)] sm:[mask-image:none]" />
         </div>
 
         {/* 右:主题切换 + Cmd+K 搜索入口 + 用户头像下拉(登录态)/ 登录入口(未登录)/ loading 占位 */}

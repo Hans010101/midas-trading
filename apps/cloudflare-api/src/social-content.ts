@@ -21,6 +21,9 @@ const NEWS_FEEDS = Object.freeze([
     source: 'CoinDesk',
     url: 'https://www.coindesk.com/arc/outboundfeeds/rss/',
     scoreBoost: 7,
+    // The industry news cron fetches the same RSS every 15 minutes; reuse its
+    // headlines when CoinDesk rate-limits this second fetch.
+    snapshotFeed: 'coindesk',
   },
   {
     source: 'Cointelegraph',
@@ -265,11 +268,49 @@ async function insertEvent(
   return Number(result.meta.changes ?? 0)
 }
 
+type IngestResult = number | Readonly<{ inserted: number; note: string }>
+
+async function ingestFromIndustrySnapshot(
+  env: Env,
+  now: number,
+  feed: (typeof NEWS_FEEDS)[number],
+  snapshotFeed: string,
+): Promise<number> {
+  const row = await env.DB
+    .prepare('SELECT items_json FROM industry_feed_snapshots WHERE feed = ?')
+    .bind(snapshotFeed)
+    .first<{ items_json: string }>()
+  const items = row ? JSON.parse(row.items_json) as Array<{ title: string; link: string; occurredAt: number }> : []
+  let inserted = 0
+  for (const item of items) {
+    if (item.occurredAt < now - RSS_MAX_AGE_MS || item.occurredAt > now + 5 * 60_000) continue
+    if (!isCryptoRelevant(item.title)) continue
+    // RSS ingests key CoinDesk stories by guid, so match on the article URL to avoid duplicates.
+    const known = await env.DB
+      .prepare('SELECT 1 AS found FROM social_content_events WHERE source = ? AND source_url = ?')
+      .bind(feed.source, item.link)
+      .first<{ found: number }>()
+    if (known?.found === 1) continue
+    inserted += await insertEvent(env, {
+      source: feed.source,
+      sourceId: item.link,
+      contentType: 'news',
+      title: item.title,
+      summary: item.title,
+      sourceUrl: item.link,
+      symbols: extractSymbols(item.title),
+      score: Math.min(100, eventScore(item.title, item.title, item.occurredAt) + feed.scoreBoost),
+      occurredAt: item.occurredAt,
+    })
+  }
+  return inserted
+}
+
 async function ingestNewsFeed(
   env: Env,
   now: number,
   feed: (typeof NEWS_FEEDS)[number],
-): Promise<number> {
+): Promise<IngestResult> {
   let response = await fetch(feed.url, {
     headers: {
       accept: feed.source === 'CFTC' ? 'text/html' : 'application/rss+xml, application/xml;q=0.9',
@@ -287,6 +328,11 @@ async function ingestNewsFeed(
       actionTimeout: 30_000,
       cacheTTL: 1_800,
     })
+  }
+  if (response.status === 429 && 'snapshotFeed' in feed) {
+    await response.body?.cancel()
+    const inserted = await ingestFromIndustrySnapshot(env, now, feed, feed.snapshotFeed)
+    return { inserted, note: `${feed.source} HTTP 429 · 已改用行业快讯快照` }
   }
   if (!response.ok) throw new Error(`${feed.source} HTTP ${response.status}`)
   const body = await response.text()
@@ -423,7 +469,7 @@ export async function ingestSocialContent(env: Env, now = Date.now()): Promise<v
   const sources: Array<Readonly<{
     source: string
     enabled: boolean
-    task: () => Promise<number>
+    task: () => Promise<IngestResult>
   }>> = [
     ...NEWS_FEEDS.map((feed) => ({
       source: feed.source,
@@ -448,14 +494,18 @@ export async function ingestSocialContent(env: Env, now = Date.now()): Promise<v
         return
       }
       try {
-        const inserted = await task()
+        const result = await task()
+        const inserted = typeof result === 'number' ? result : result.inserted
+        const note = typeof result === 'number' ? null : result.note
         await recordSourceHealth(env, source, {
           status: 'healthy',
           inserted,
+          error: note,
           attemptedAt: now,
           latencyMs: Date.now() - startedAt,
         })
-        if (inserted > 0) console.log(JSON.stringify({ event: 'social.ingest', source, inserted }))
+        if (note) console.warn(JSON.stringify({ event: 'social.ingest_fallback', source, inserted, note }))
+        else if (inserted > 0) console.log(JSON.stringify({ event: 'social.ingest', source, inserted }))
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await recordSourceHealth(env, source, {

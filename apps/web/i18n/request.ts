@@ -2,7 +2,7 @@ import { cookies } from 'next/headers'
 import { headers } from 'next/headers'
 import { getRequestConfig } from 'next-intl/server'
 
-import { defaultLocale, isLocale, LOCALE_COOKIE, type Locale } from './routing'
+import { defaultLocale, isLocale, LOCALE_COOKIE, TIME_ZONE, type Locale } from './routing'
 
 /**
  * next-intl 每请求配置(cookie 模式 · 无 [locale] 路由)。
@@ -27,6 +27,7 @@ export default getRequestConfig(async () => {
 
   return {
     locale,
+    timeZone: TIME_ZONE,
     messages: (await import(`../messages/${locale}.json`)).default,
   }
 })
