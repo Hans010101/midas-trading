@@ -1,8 +1,8 @@
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import examBank from '../../api/app/services/academy/exam_questions.json'
-import examBankEn from '../../api/app/services/academy/exam_questions.en.json'
+import examBank from '../src/data/academy/exam_questions.json'
+import examBankEn from '../src/data/academy/exam_questions.en.json'
 import { sha256Hex } from '../src/crypto'
 import { ensureTelegramWebhook } from '../src/notifications'
 import { hashPassword, verifyPassword } from '../src/password'

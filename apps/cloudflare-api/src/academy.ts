@@ -1,5 +1,5 @@
-import examBankJson from '../../api/app/services/academy/exam_questions.json'
-import examBankEnJson from '../../api/app/services/academy/exam_questions.en.json'
+import examBankJson from './data/academy/exam_questions.json'
+import examBankEnJson from './data/academy/exam_questions.en.json'
 import {
   ACADEMY_ARTICLES,
   ACADEMY_STAGES,
