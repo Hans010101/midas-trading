@@ -1,7 +1,7 @@
 /**
  * 滑点 + 手续费率 · 客户端镜像 0008 § 4 · 用于下单 confirm 模态实时预估。
  *
- * 跟后端 apps/api/app/services/virtual_trading/fees.py 保持同步。
+ * 源自旧仓库 Hans010101/midas 的 apps/api/app/services/virtual_trading/fees.py。
  * 后端是唯一真相源,前端只做预估展示。
  */
 

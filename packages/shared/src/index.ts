@@ -1,5 +1,5 @@
 // 点金 Midas · 前后端共享类型契约
-// M0 阶段:手写匹配 apps/api/app/schemas/market.py 的 Pydantic v2 schema
+// M0 阶段:手写匹配旧仓库 Hans010101/midas 的 apps/api/app/schemas/market.py 的 Pydantic v2 schema
 // Task 1.1 剩余项会用 openapi-typescript 从 FastAPI 自动生成,届时替换本文件
 
 export const SHARED_PACKAGE_VERSION = '0.1.0' as const

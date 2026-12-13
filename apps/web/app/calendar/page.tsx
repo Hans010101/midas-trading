@@ -3,7 +3,7 @@
 /**
  * 财经日历(PR-A · 红线级)· 宏观事件日程的纯客观展示。
  *
- * 🔴 红线(apps/api tests/services/test_econ_calendar_page.py 机器钉死):
+ * 🔴 红线(旧仓库 Hans010101/midas 的 apps/api tests/services/test_econ_calendar_page.py 曾机器钉死):
  * - 只呈现客观事实:时间(北京时间)/ 事件名 / 地区 / 重要度星级 / 来源
  * - 绝无 AI 对单个事件的方向性解读(零 LLM:全部文案 = 库字段 + 本文件静态模板)
  * - 波动提示客观无方向 · 免责「仅供参考,不构成投资建议」完整呈现

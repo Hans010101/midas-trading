@@ -1,6 +1,6 @@
 # Midas Trading · Cloudflare 独立项目边界
 
-更新日期：2026-07-27
+更新日期：2026-12-13
 
 ## 不可变边界
 
@@ -20,32 +20,12 @@
 - 机器人下单预设
 - 客服工单 D1 留档与 Resend 外部通知
 
-## 迁移期唯一出口
+## 旧 API 出口（已关闭）
 
-`apps/web/app/api-proxy/[...path]/route.ts` 对已迁移接口使用
-`MIDAS_TRADING_API` Service Binding；尚未迁移的接口暂时经
-`LEGACY_API_UPSTREAM_URL` 读取旧 API。该出口是明确记录的迁移债务，不是最终架构。
-
-当前尚未迁移的前端 API 模块：
-
-1. `admin`
-2. `ai-decision`
-3. `backtest`
-4. `chan`
-5. `conditional-order`
-6. `intelligent`
-7. `managed`
-8. `payment`
-9. `perp`
-10. `platinum`
-11. `strategy`
-12. `structure`
-13. `virtual`
-14. `x-auto`
-15. `x-tweets`
-
-完成标准：上述清单归零，删除 `LEGACY_API_UPSTREAM_URL` 及旧 API 回退逻辑，并由 CI
-禁止任何生产代码再次引用旧项目运行时。
+`apps/web/app/api-proxy/[...path]/route.ts` 只把 `/health`、`/ready`、`/api/v1/*` 经
+`MIDAS_TRADING_API` Service Binding 转给本项目 API Worker，其余路径一律 404；
+不再存在任何回退到旧 API 的出口。旧 VPS / Docker 时代的 `apps/api`、`apps/worker`、`docker/`、
+`deploy/` 与运维脚本已于 2026-12-13 从本仓库删除，只在只读参考仓库 `Hans010101/midas` 保留。
 
 ## 发布规则
 

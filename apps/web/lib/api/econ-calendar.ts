@@ -4,7 +4,7 @@
  *   GET /api/v1/econ/calendar · 今天起全部宏观事件日程 + 保鲜元信息
  *
  * 🔴 红线:本模块只做取数,零解读文案;页面展示模板同样纯静态
- * (apps/api tests/services/test_econ_calendar_page.py 机器钉死)。
+ * (旧仓库 Hans010101/midas 的 apps/api tests/services/test_econ_calendar_page.py 曾机器钉死)。
  */
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '/api-proxy'

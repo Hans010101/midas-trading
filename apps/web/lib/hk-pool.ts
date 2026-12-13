@@ -1,7 +1,7 @@
 /**
  * 港股策展池(前端常量)· 港股阶段二 单元3。
  *
- * ★ 与后端 apps/api/app/services/hk_pool.py 的 HK_POOL 对齐(18 只 · 科技/金融/电信/汽车)。
+ * ★ 源自旧仓库 Hans010101/midas 的 apps/api/app/services/hk_pool.py 的 HK_POOL(18 只 · 科技/金融/电信/汽车)。
  * 为什么前端硬编码:`symbols?market=hk` 受 q(min_length=1)约束,无法一次取全 18 只;
  *   hk-market 行情页要全量列表 → 前端常量最直接。阶段四接全市场榜单(MarketHomePage)后改走 API。
  * 红线:港股只读 · 行情展示 · 不下单不接 AI(阶段二)。
