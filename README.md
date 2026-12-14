@@ -82,6 +82,7 @@ pnpm build
 
 ## 文档
 
+- `docs/ops-runbook.md` — 运维速查（一键巡检 `node scripts/ops-patrol.mjs`、常见故障）
 - `docs/midas-trading-cloudflare-boundary.md` — 项目边界与发布规则
 - `docs/data-sources-cloudflare.md` — Cloudflare 数据源矩阵
 - `docs/binance-square-operations.md` — 币安广场运营

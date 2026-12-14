@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 
+import { isRetentionSlot, pruneExpiredData } from './data-retention'
 import {
   adminActionStatement,
   requireAdmin,
@@ -1912,6 +1913,16 @@ export async function runAdminOperationsCron(
     await ingestSocialContent(env, timestamp)
   }
   await runSocialAutomation(env, timestamp)
+  if (isRetentionSlot(minute)) {
+    try {
+      await pruneExpiredData(env, timestamp)
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'retention.failed',
+        error: error instanceof Error ? error.message : String(error),
+      }))
+    }
+  }
   const day = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Shanghai',
     weekday: 'short',
