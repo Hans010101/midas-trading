@@ -746,6 +746,7 @@ async function createSocialDrafts(
   autoDrafted: boolean,
   preferredEventTypes: readonly SocialContentType[] = [],
   accountKey: BinanceSquareAccountKey = PRIMARY_SQUARE_ACCOUNT,
+  contentProfile: 'radar' | 'legacy_market' = 'radar',
 ): Promise<{ items: CreatedSocialDraft[]; provider: string }> {
   if (style === 'default' && preferredEventTypes.length > 0) {
     const event = await nextContentEvent(env, preferredEventTypes)
@@ -795,17 +796,23 @@ async function createSocialDrafts(
       `SELECT DISTINCT d.symbol
        FROM social_drafts d
        JOIN social_dispatches sd ON sd.draft_id = d.id
-       WHERE sd.platform = 'binance_square' AND sd.account_key = ?
+       WHERE sd.platform = 'binance_square'
          AND (
-           (sd.status = 'success' AND sd.updated_at >= ?)
-           OR (sd.status = 'failed' AND sd.updated_at >= ?
-               AND d.compliance_reason LIKE '质检未通过：K 线%')
+           (sd.account_key = ? AND (
+             (sd.status = 'success' AND sd.updated_at >= ?)
+             OR (sd.status = 'failed' AND sd.updated_at >= ?
+                 AND d.compliance_reason LIKE '质检未通过：K 线%')
+           ))
+           -- 另一个号近 3 小时发过的币不再跟发，避免两号同题同稿
+           OR (sd.account_key != ? AND sd.status = 'success' AND sd.updated_at >= ?)
          )`,
     )
     .bind(
       accountKey,
       Date.now() - SOCIAL_SYMBOL_COOLDOWN_MS,
       Date.now() - SOCIAL_CHART_FAILURE_COOLDOWN_MS,
+      accountKey,
+      Date.now() - SOCIAL_CROSS_ACCOUNT_COOLDOWN_MS,
     )
     .all<{ symbol: string }>()
   const recentSymbols = new Set(recentlyAttempted.results.map((item) => item.symbol))
@@ -852,6 +859,16 @@ async function createSocialDrafts(
   }
   if (quotes.length === 0) throw new HttpError(409, '暂无可用市场数据')
   const draftCount = autoDrafted ? 1 : 2
+  const legacyAngles = [
+    '只讲 K 线结构：现价落在 24H 高低区间的什么位置，离高点、低点各有多远，说明了什么',
+    '只讲量价关系：成交额和涨跌幅是否匹配，放量还是缩量，资金态度如何',
+    '只讲波动与节奏：24H 振幅有多大，这种振幅下追涨和回踩各意味着什么',
+    '只讲一个最值得关注的观察点，并说清楚什么情况会让这个判断失效',
+  ]
+  const legacyAngle = legacyAngles[Math.floor(Date.now() / 600_000) % legacyAngles.length]
+  const structureRule = contentProfile === 'legacy_market'
+    ? `本条角度：${legacyAngle}。写成 2–3 段自然口语，120–220 字，首句直接点出标的和你的观察（最多 1 个 emoji）。不要使用“核心数据”“我的判断”“接下来盯两件事”这类固定小标题，不要套用其他帖子的句式。`
+    : '每条必须用“抓眼但不过度”的口语化首句开场（最多 1 个 emoji），然后依次写：核心数据、我的判断、接下来盯两件事。'
   let provider = 'rules-fallback'
   let model = 'market-scan-template-v1'
   let parsed: Record<string, unknown> = {}
@@ -861,12 +878,12 @@ async function createSocialDrafts(
         '你是有判断力、说人话的加密市场内容主编。只输出 JSON，不承诺收益，不给确定性涨跌结论，数据必须原样引用。语言口语化、有节奏、有画面感，但不使用虚假夸张。',
       prompt: `根据以下 Midas Trading 实时波动扫描生成 ${draftCount} 条${style === 'x_short' ? '不超过 110 个汉字的 X 短推' : '币安广场中文市场观察'}。
 优先选择绝对涨跌幅、成交活跃度更值得关注的标的；价格、涨跌幅、24H 高低点和成交额只能引用输入数据。
-每条必须用“抓眼但不过度”的口语化首句开场（最多 1 个 emoji），然后依次写：核心数据、我的判断、接下来盯两件事。
+${structureRule}
 不要像普通行情播报，不要喊单，不要写“必涨/必跌/稳赚”，不要虚构支撑位、阻力位或新闻。不要输出链接、免责声明或风险提示，不要使用 Markdown 格式或 ** 加粗标记。
 行情：${JSON.stringify(quotes)}
 输出 {"drafts":[{"symbol":"BTC/USDT","bias":"偏多|偏空|中性","text":"..."}]}。不要自行添加 # 或 $ 标签。`,
       maxTokens: 700,
-      temperature: 0.35,
+      temperature: contentProfile === 'legacy_market' ? 0.6 : 0.35,
     })
     parsed = parseAiJson(ai.content)
     provider = ai.provider
@@ -948,7 +965,10 @@ async function generateSocialDrafts(
     ? 'x_short'
     : 'default'
   const accountKey = squareAccountKey(new URL(request.url).searchParams.get('account_key'))
-  const result = await createSocialDrafts(env, style, false, [], accountKey)
+  const result = await createSocialDrafts(
+    env, style, false, [], accountKey,
+    accountKey === 'legacy_midas' ? 'legacy_market' : 'radar',
+  )
   const timestamp = Date.now()
   await adminActionStatement(env.DB, {
     operatorId: admin.user.id,
@@ -976,6 +996,7 @@ type ExternalEnv = Readonly<{
 const GITHUB_PUBLISH_ENDPOINT =
   'https://api.github.com/repos/Hans010101/midas-trading/actions/workflows/binance-square.yml/dispatches'
 const SOCIAL_SYMBOL_COOLDOWN_MS = 45 * 60_000
+const SOCIAL_CROSS_ACCOUNT_COOLDOWN_MS = 3 * 60 * 60_000
 const SOCIAL_CHART_FAILURE_COOLDOWN_MS = 24 * 60 * 60_000
 
 async function wakeGithubPublisher(env: Env): Promise<void> {
@@ -1046,7 +1067,7 @@ async function autoStatus(
     .prepare(
       `SELECT account_key, display_name, enabled, circuit_open, platform_checked,
               daily_limit, failure_count, last_error, content_profile,
-              slot_offset_minutes, follower_count, follower_updated_at,
+              slot_offset_minutes, slot_interval_minutes, follower_count, follower_updated_at,
               historical_view_count, historical_views_7d
        FROM social_automation_accounts ORDER BY slot_offset_minutes`,
     )
@@ -1061,6 +1082,7 @@ async function autoStatus(
       last_error: string | null
       content_profile: string
       slot_offset_minutes: number
+      slot_interval_minutes: number
       follower_count: number | null
       follower_updated_at: number | null
       historical_view_count: number
@@ -1144,6 +1166,7 @@ async function autoStatus(
           last_error: account.last_error,
           content_profile: account.content_profile,
           slot_offset_minutes: account.slot_offset_minutes,
+          slot_interval_minutes: account.slot_interval_minutes,
           follower_count: account.follower_count,
           follower_updated_at: iso(account.follower_updated_at),
           total_views: Number(metrics?.total_views ?? 0) + account.historical_view_count,
@@ -1614,6 +1637,12 @@ export function isAutoPublishSlot(minute: number): boolean {
   return minute >= firstSlot && minute <= lastMinute && (minute - firstSlot) % 10 === 0
 }
 
+/** 每个号从 08:00 + 错峰分钟起，每隔 interval 分钟一个发布时段，到 22:00 为止。 */
+export function isAccountPublishSlot(minute: number, offset: number, interval: number): boolean {
+  const start = 8 * 60 + offset
+  return minute >= start && minute <= 22 * 60 && (minute - start) % Math.max(10, interval) === 0
+}
+
 export function isAutoPublishTimestamp(timestamp: number): boolean {
   return isAutoPublishSlot(cstMinute(timestamp))
 }
@@ -1769,7 +1798,7 @@ async function runSocialAutomation(env: Env, timestamp: number): Promise<void> {
   const configs = await env.DB
     .prepare(
       `SELECT account_key, enabled, circuit_open, platform_checked, daily_limit,
-              content_profile, slot_offset_minutes
+              content_profile, slot_offset_minutes, slot_interval_minutes
        FROM social_automation_accounts
        ORDER BY slot_offset_minutes`,
     )
@@ -1781,11 +1810,10 @@ async function runSocialAutomation(env: Env, timestamp: number): Promise<void> {
       daily_limit: number
       content_profile: 'radar' | 'legacy_market'
       slot_offset_minutes: number
+      slot_interval_minutes: number
     }>()
   for (const config of configs.results) {
-    const offset = config.slot_offset_minutes
-    const inSlot = minute >= 8 * 60 + offset && minute <= 22 * 60 &&
-      (minute - 8 * 60 - offset) % 10 === 0
+    const inSlot = isAccountPublishSlot(minute, config.slot_offset_minutes, config.slot_interval_minutes)
     if (!inSlot || config.enabled !== 1 || config.circuit_open === 1 ||
       config.platform_checked !== 1) continue
     if ((env as Env & ExternalEnv).BINANCE_SQUARE_PUBLISH_MODE !== 'github' &&
@@ -1840,7 +1868,7 @@ async function runSocialAccountAutomation(
           : cycle === 4
             ? ['whale', 'unlock', 'news']
             : []
-      await createSocialDrafts(env, 'default', true, preferredEventTypes, accountKey)
+      await createSocialDrafts(env, 'default', true, preferredEventTypes, accountKey, config.content_profile)
       candidate = await autoCandidate(env, Date.now(), accountKey)
     }
     if (!candidate) {

@@ -171,7 +171,7 @@ export function AutoPilotPanel({ token }: { token: string }) {
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <StatChip label="今日配额" value={`${account.daily_used} / ${account.daily_limit}`} tone="text-gold" />
-                  <StatChip label="发布错峰" value={`每 10 分钟 · +${account.slot_offset_minutes}分`} tone="text-foreground" />
+                  <StatChip label="发布错峰" value={`每 ${account.slot_interval_minutes ?? 10} 分钟 · +${account.slot_offset_minutes}分`} tone="text-foreground" />
                   <StatChip label="独立凭证" value={account.adapter_enabled ? '已配置' : '待配置'} tone={account.adapter_enabled ? 'text-green-700' : 'text-amber-700'} />
                 </div>
                 <div className="mt-3 grid grid-cols-5 gap-2 border-t border-paper pt-3">

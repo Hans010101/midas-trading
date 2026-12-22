@@ -56,6 +56,7 @@ export interface AutoPilotAccountItem {
   last_error: string | null
   content_profile: 'radar' | 'legacy_market'
   slot_offset_minutes: number
+  slot_interval_minutes?: number
   follower_count: number | null
   follower_updated_at: string | null
   total_views: number
