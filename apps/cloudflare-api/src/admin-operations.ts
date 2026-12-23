@@ -13,7 +13,7 @@ import {
 } from './binance-square'
 import { fetchCryptoMarketScan } from './crypto-market'
 import { HttpError, jsonResponse, readJsonObject } from './http'
-import { legacyCopyIssue, legacyStructureRule, withRangeFacts } from './square-copy'
+import { legacyCopyIssue, legacyShortNote, legacyStructureRule, withRangeFacts } from './square-copy'
 import { isSquareCompetitorRelated, SQUARE_COMPETITOR_REASON, squareQuotaDay } from './social-policy'
 import {
   cleanSocialPostText,
@@ -821,7 +821,10 @@ async function createSocialDrafts(
   const recentSymbols = new Set(recentlyAttempted.results.map((item) => item.symbol))
   let quotes: SocialMarketQuote[] = []
   try {
+    // 行情源偶发报错，重试后再退回只有涨跌幅的概览数据。
     const scan = await fetchCryptoMarketScan(60)
+      .catch(() => scheduler.wait(1_500).then(() => fetchCryptoMarketScan(60)))
+      .catch(() => scheduler.wait(3_000).then(() => fetchCryptoMarketScan(60)))
     quotes = scan
       .filter((item) => !recentSymbols.has(item.symbol) && !isSquareCompetitorRelated(item.symbol))
       .slice(0, 12)
@@ -869,6 +872,7 @@ async function createSocialDrafts(
       .sort((a, b) => (b.quote_volume_24h ?? 0) - (a.quote_volume_24h ?? 0))
       .slice(0, draftCount)
   }
+  const hasRange = quotes.every((item) => item.high_24h && item.low_24h)
   const allowedSymbols = new Set(quotes.map((item) => item.symbol))
   let provider = 'rules-fallback'
   let model = 'market-scan-template-v1'
@@ -876,7 +880,7 @@ async function createSocialDrafts(
   let rejected: string | null = null
   try {
     // 点金 Midas 号的稿子不合格时带着原因重写一次；仍不合格则入库为未通过，跳过本时段。
-    for (let attempt = 0; attempt < (isLegacy ? 2 : 1); attempt += 1) {
+    for (let attempt = 0; attempt < (isLegacy ? (hasRange ? 2 : 0) : 1); attempt += 1) {
       const structureRule = isLegacy
         ? legacyStructureRule(Date.now(), rejected)
         : '每条必须用“抓眼但不过度”的口语化首句开场（最多 1 个 emoji），然后依次写：核心数据、我的判断、接下来盯两件事。'
@@ -917,7 +921,7 @@ ${structureRule}
   const timestamp = Date.now()
   const values = validDrafts.length > 0
     ? validDrafts
-    : quotes.slice(0, draftCount).map(marketTemplateFallback)
+    : quotes.slice(0, draftCount).map(isLegacy && !hasRange ? legacyShortNote : marketTemplateFallback)
   for (const value of values) {
     if (typeof value !== 'object' || value === null) continue
     const item = value as Record<string, unknown>
