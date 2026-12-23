@@ -93,6 +93,28 @@ export function fillLatestClose(
   return filled
 }
 
+/**
+ * Yahoo 周线把当天单独成一根，本周那根只到前一交易日；并成一根，时间沿用周一。
+ * 只看最后两根：更早的周线时间按当时的夏令时，用当前时差换算会错到前一周。
+ */
+export function mergeCurrentWeek(items: Kline[], session: YahooSession | undefined): Kline[] {
+  const last = items.at(-1)
+  const week = items.at(-2)
+  if (!last || !week) return items
+  const day = (item: Kline) => Math.floor((Date.parse(item.ts) / 1_000 + (session?.gmtoffset ?? 0)) / 86_400)
+  // 1970-01-05 是周一
+  const monday = (item: Kline) => Math.floor((day(item) - 4) / 7)
+  if (monday(week) !== monday(last)) return items
+  return [...items.slice(0, -2), {
+    ...week,
+    high: Math.max(week.high, last.high),
+    low: Math.min(week.low, last.low),
+    close: last.close,
+    // 周一只有一个交易日，两根若同时出现就是同一天，不能相加
+    volume: day(week) === day(last) ? Math.max(week.volume, last.volume) : week.volume + last.volume,
+  }]
+}
+
 function yahooPeriod(period: string): { interval: string; range: string } {
   switch (period) {
     case '1m':
@@ -254,6 +276,7 @@ async function fetchYahooKlinesFromHost(
     }]
   })
   if (items.length === 0) throw new HttpError(404, '标的暂无有效行情')
+  if (period === '1w') return mergeCurrentWeek(items, chart?.meta).slice(-limit)
   return (period === '4h'
     ? aggregateBars(
         items,

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { handleMarketRoute } from '../src/market'
+import { handleMarketRoute, mergeCurrentWeek } from '../src/market'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -215,6 +215,22 @@ describe('multi-source market klines', () => {
     // 盘前：最新价还是上一交易日的
     quotedAt = at('2026-12-21T16:00:00-05:00')
     expect(await closes('1d')).toEqual([['2026-12-21', 141.44]])
+  })
+
+  it('merges the live day into the current week, and leaves finished weeks alone', () => {
+    const bar = (ts: string, open: number, high: number, low: number, close: number, volume: number) =>
+      ({ ts: new Date(ts).toISOString(), open, high, low, close, volume, amount: null })
+    const session = { gmtoffset: -18_000 }
+    const before = bar('2026-12-14T00:00:00-05:00', 120, 143, 118, 141, 9)
+    const week = bar('2026-12-21T00:00:00-05:00', 145, 146, 140, 141, 5)
+
+    expect(mergeCurrentWeek([before, week, bar('2026-12-22T16:00:00-05:00', 135, 136, 134, 135, 3)], session))
+      .toEqual([before, { ...week, low: 134, close: 135, volume: 8 }])
+    expect(mergeCurrentWeek([before, week, bar('2026-12-21T16:00:00-05:00', 145, 147, 140, 142, 6)], session))
+      .toEqual([before, { ...week, high: 147, close: 142, volume: 6 }])
+    // 周末只有完整的周线；周日晚和下周一不是同一周
+    expect(mergeCurrentWeek([before, week], session)).toEqual([before, week])
+    expect(mergeCurrentWeek([week], session)).toEqual([week])
   })
 
   it('never combines four-hour candles across trading days', async () => {
