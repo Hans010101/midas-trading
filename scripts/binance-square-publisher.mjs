@@ -62,13 +62,14 @@ function limitCoinPairTags(text, limit = 3) {
 function cleanPublishText(text, accountKey) {
   const cleaned = limitCoinPairTags(text).replace(/\*{2,}/gu, '')
   if (accountKey !== 'legacy_midas') return cleaned
-  return cleaned
+  const body = cleaned
     .replace(/(?:仅供参考[，,、\s]*)?不构成投资建议[。.]?/gu, '')
     .replace(/仅供参考[。.]?/gu, '')
     .replace(/(?:\n\s*)?(?:(?:#|\$)[\p{L}\p{N}_-]+\s*)+$/gu, '')
     .replace(/[ \t]+\n/gu, '\n')
     .replace(/\n{3,}/gu, '\n\n')
     .trim()
+  return `${body}\n\n仅供参考，不构成投资建议。`
 }
 
 function query(sql) {
@@ -415,11 +416,11 @@ if (process.argv.includes('--self-test')) {
   assert.equal(isSquareCompetitorRelated('仅分析 BTC/USDT'), false)
   assert.equal(
     cleanPublishText('正文。\n\n仅供参考，不构成投资建议。\n#NEIRO #点金Midas', 'legacy_midas'),
-    '正文。',
+    '正文。\n\n仅供参考，不构成投资建议。',
   )
   assert.equal(
     cleanPublishText('正文。\n\n$NEIRO $BTC', 'legacy_midas'),
-    '正文。',
+    '正文。\n\n仅供参考，不构成投资建议。',
   )
   assert.match(cleanPublishText('正文。\n\n$BTC', 'midas_trading'), /\$BTC/u)
   assert.doesNotThrow(() => requireReadyMarketChart('ready', 30, 1))

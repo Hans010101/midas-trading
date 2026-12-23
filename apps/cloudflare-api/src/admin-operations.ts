@@ -13,6 +13,7 @@ import {
 } from './binance-square'
 import { fetchCryptoMarketScan } from './crypto-market'
 import { HttpError, jsonResponse, readJsonObject } from './http'
+import { legacyCopyIssue, legacyStructureRule, withRangeFacts } from './square-copy'
 import { isSquareCompetitorRelated, SQUARE_COMPETITOR_REASON, squareQuotaDay } from './social-policy'
 import {
   cleanSocialPostText,
@@ -861,50 +862,59 @@ async function createSocialDrafts(
   }
   if (quotes.length === 0) throw new HttpError(409, '暂无可用市场数据')
   const draftCount = autoDrafted ? 1 : 2
-  const legacyAngles = [
-    '只讲 K 线结构：现价落在 24H 高低区间的什么位置，离高点、低点各有多远，说明了什么',
-    '只讲量价关系：24H 成交额的大小与涨跌幅是否匹配，说明交投活跃还是清淡',
-    '只讲波动与节奏：24H 振幅有多大，这种振幅下追涨和回踩各意味着什么',
-    '只讲一个最值得关注的观察点，并说清楚什么情况会让这个判断失效',
-  ]
-  const legacyAngle = legacyAngles[Math.floor(Date.now() / 600_000) % legacyAngles.length]
-  const structureRule = contentProfile === 'legacy_market'
-    ? `本条角度：${legacyAngle}。写成 2–3 段自然口语，120–220 字，首句直接点出标的和你的观察（最多 1 个 emoji）。不要使用“核心数据”“我的判断”“接下来盯两件事”这类固定小标题，不要套用其他帖子的句式。输入只有当前 24H 快照，没有更早的数据：不得与昨天、前几天或之前对比，不得判断放量或缩量；全文观点前后一致，不得自相矛盾。`
-    : '每条必须用“抓眼但不过度”的口语化首句开场（最多 1 个 emoji），然后依次写：核心数据、我的判断、接下来盯两件事。'
+  const isLegacy = contentProfile === 'legacy_market'
+  // 该号由程序选成交额最高的标的，只给模型这一份数据，避免跨标的对比出错。
+  if (isLegacy) {
+    quotes = [...quotes]
+      .sort((a, b) => (b.quote_volume_24h ?? 0) - (a.quote_volume_24h ?? 0))
+      .slice(0, draftCount)
+  }
+  const allowedSymbols = new Set(quotes.map((item) => item.symbol))
   let provider = 'rules-fallback'
   let model = 'market-scan-template-v1'
-  let parsed: Record<string, unknown> = {}
+  let validDrafts: Record<string, unknown>[] = []
+  let rejected: string | null = null
   try {
-    const ai = await invokeAi(env, {
-      system:
-        '你是有判断力、说人话的加密市场内容主编。只输出 JSON，不承诺收益，不给确定性涨跌结论，数据必须原样引用。语言口语化、有节奏、有画面感，但不使用虚假夸张。',
-      prompt: `根据以下 Midas Trading 实时波动扫描生成 ${draftCount} 条${style === 'x_short' ? '不超过 110 个汉字的 X 短推' : '币安广场中文市场观察'}。
+    // 点金 Midas 号的稿子不合格时带着原因重写一次；仍不合格则入库为未通过，跳过本时段。
+    for (let attempt = 0; attempt < (isLegacy ? 2 : 1); attempt += 1) {
+      const structureRule = isLegacy
+        ? legacyStructureRule(Date.now(), rejected)
+        : '每条必须用“抓眼但不过度”的口语化首句开场（最多 1 个 emoji），然后依次写：核心数据、我的判断、接下来盯两件事。'
+      const ai = await invokeAi(env, {
+        system:
+          '你是有判断力、说人话的加密市场内容主编。只输出 JSON，不承诺收益，不给确定性涨跌结论，数据必须原样引用。语言口语化、有节奏、有画面感，但不使用虚假夸张。',
+        prompt: `根据以下 Midas Trading 实时波动扫描生成 ${draftCount} 条${style === 'x_short' ? '不超过 110 个汉字的 X 短推' : '币安广场中文市场观察'}。
 优先选择绝对涨跌幅、成交活跃度更值得关注的标的；价格、涨跌幅、24H 高低点和成交额只能引用输入数据。
 ${structureRule}
 不要像普通行情播报，不要喊单，不要写“必涨/必跌/稳赚”，不要虚构支撑位、阻力位或新闻。不要输出链接、免责声明或风险提示，不要使用 Markdown 格式或 ** 加粗标记。
-行情：${JSON.stringify(quotes)}
+行情：${JSON.stringify(isLegacy ? quotes.map(withRangeFacts) : quotes)}
 输出 {"drafts":[{"symbol":"BTC/USDT","bias":"偏多|偏空|中性","text":"..."}]}。不要自行添加 # 或 $ 标签。`,
-      maxTokens: 700,
-      temperature: contentProfile === 'legacy_market' ? 0.6 : 0.35,
-    })
-    parsed = parseAiJson(ai.content)
-    provider = ai.provider
-    model = ai.model
+        maxTokens: 700,
+        temperature: isLegacy ? 0.6 : 0.35,
+      })
+      const parsed = parseAiJson(ai.content)
+      provider = ai.provider
+      model = ai.model
+      const drafts: unknown[] = Array.isArray(parsed.drafts) ? parsed.drafts.slice(0, draftCount) : []
+      validDrafts = drafts.filter((value): value is Record<string, unknown> => {
+        if (typeof value !== 'object' || value === null) return false
+        const symbol = (value as Record<string, unknown>).symbol
+        return typeof symbol === 'string' && allowedSymbols.has(symbol)
+      })
+      rejected = isLegacy
+        ? validDrafts.map((item) => legacyCopyIssue(String(item.text ?? ''), quotes)).find(Boolean) ?? null
+        : null
+      if (!rejected) break
+      console.warn(JSON.stringify({ event: 'social.copy_rejected', accountKey, attempt, reason: rejected }))
+    }
   } catch (error) {
     console.error(JSON.stringify({
       event: 'social.market_ai_fallback',
       error: error instanceof Error ? error.message : String(error),
     }))
   }
-  const drafts = Array.isArray(parsed.drafts) ? parsed.drafts.slice(0, draftCount) : []
   const created: CreatedSocialDraft[] = []
   const timestamp = Date.now()
-  const allowedSymbols = new Set(quotes.map((item) => item.symbol))
-  const validDrafts = drafts.filter((value) => {
-    if (typeof value !== 'object' || value === null) return false
-    const symbol = (value as Record<string, unknown>).symbol
-    return typeof symbol === 'string' && allowedSymbols.has(symbol)
-  })
   const values = validDrafts.length > 0
     ? validDrafts
     : quotes.slice(0, draftCount).map(marketTemplateFallback)
@@ -920,7 +930,8 @@ ${structureRule}
       const baseSymbol = symbol.split('/')[0]?.toUpperCase() ?? 'BTC'
       text = `${text}\n\n${contentTags([baseSymbol], `market:${symbol}:${timestamp}`).join(' ')}`
     }
-    const gate = compliant(text, symbol)
+    const copyIssue = isLegacy ? legacyCopyIssue(text, quotes) : null
+    const gate = copyIssue ? { passed: false, reason: copyIssue } : compliant(text, symbol)
     const row = await env.DB
       .prepare(
         `INSERT INTO social_drafts
