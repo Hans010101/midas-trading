@@ -41,6 +41,7 @@ gh run watch <run-id> -R Hans010101/midas-trading --exit-status
 |---|---|
 | 广场某号不再发帖 | 查 `social_automation_accounts`：`circuit_open=1` 是连续 3 次被币安拒绝后的自动熔断。先查 `last_error`（如 `[30023]` 禁言），确认解除后再恢复 |
 | 广场配图 K 线空白 | API Worker 的新加坡放置被去掉，或交易所拒绝出口地区；响应头 `cf-placement` 应含 `SIN` |
+| 定时任务取不到合约行情 | 定时任务不受新加坡放置约束，直连 Bybit 会被拒。波动扫描须经 `SELF` 绑定调用本 Worker 的接口；日志事件为 `social.market_scan_failed` |
 | 广场 Actions 偶发失败 | 多为装截图浏览器时 apt 源 403，下一轮自动恢复 |
 | CoinDesk 显示 429 | 已自动改用行业快讯快照，数据源仍为 healthy |
 | CI 在 lint 挂、本地却通过 | turbo 缓存不感知包外文件；本地验证用 `pnpm lint/test/build --force` |

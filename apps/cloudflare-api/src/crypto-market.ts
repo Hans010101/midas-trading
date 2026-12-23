@@ -525,16 +525,31 @@ export async function perpTickerItems(): Promise<Ticker24h[]> {
   return (await perpTickerFeed()).items
 }
 
+async function placedPerpTickerItems(self: Fetcher): Promise<Ticker24h[]> {
+  const response = await self.fetch(
+    'https://api.midastrade.asia/api/v1/crypto/tickers/24h?instrument=perp&sort_by=quote_volume_24h&top=1000',
+    { signal: AbortSignal.timeout(25_000) },
+  )
+  if (!response.ok) {
+    throw new HttpError(503, `行情接口暂不可用（HTTP ${response.status}）`)
+  }
+  return (await response.json<{ items: Ticker24h[] }>()).items
+}
+
 /**
  * Shared Midas Trading volatility scan for automated editorial content.
  * Keep this on the same normalized feed as the public crypto board so
  * posts and the product UI cannot silently disagree about market values.
+ *
+ * Cron callers must pass the SELF binding: cron invocations are not placed in
+ * Singapore, so Bybit refuses them and Kraken often answers HTTP 526.
  */
 export async function fetchCryptoMarketScan(
   limit = 40,
+  self?: Fetcher,
 ): Promise<CryptoMarketScanItem[]> {
   const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)))
-  return (await perpTickerItems())
+  return (await (self ? placedPerpTickerItems(self) : perpTickerItems()))
     .filter((item) => {
       const base = item.symbol.split('/')[0] ?? ''
       return item.last_price > 0 &&

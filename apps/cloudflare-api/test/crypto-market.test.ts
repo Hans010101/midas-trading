@@ -52,6 +52,30 @@ describe('independent crypto market routes', () => {
     ])
   })
 
+  it('reads the scan through the placed Worker binding when a cron passes it', async () => {
+    const direct = vi.fn()
+    vi.stubGlobal('fetch', direct)
+    const item = {
+      symbol: 'ZEC/USDT',
+      last_price: 500,
+      change_pct_24h: 8,
+      high_24h: 510,
+      low_24h: 450,
+      quote_volume_24h: 9_000_000,
+      ts: '2026-12-23T07:35:00.000Z',
+    }
+    const selfFetch = vi.fn(async (_url: string) => Response.json({ items: [item] }))
+    const self = { fetch: selfFetch } as unknown as Fetcher
+
+    await expect(fetchCryptoMarketScan(60, self)).resolves.toEqual([item])
+    expect(selfFetch.mock.calls[0]?.[0]).toContain('/api/v1/crypto/tickers/24h?instrument=perp')
+    expect(direct).not.toHaveBeenCalled()
+
+    selfFetch.mockResolvedValueOnce(new Response('', { status: 503 }))
+    await expect(fetchCryptoMarketScan(60, self)).rejects.toThrow()
+    expect(direct).not.toHaveBeenCalled()
+  })
+
   it('maps the full Bybit USDT perpetual feed to the existing public contract', async () => {
     vi.stubGlobal(
       'fetch',

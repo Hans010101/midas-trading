@@ -855,6 +855,46 @@ describe('independent Cloudflare administrator controls', () => {
     }
   })
 
+  it('skips the slot without a failure when only stale fallback prices exist', async () => {
+    const scheduledAt = Date.parse('2026-07-30T10:00:00.000Z')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(scheduledAt)
+    try {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM social_auto_runs'),
+        env.DB.prepare('UPDATE social_drafts SET auto_drafted = 0'),
+        env.DB.prepare("UPDATE social_content_events SET status = 'drafted'"),
+        env.DB.prepare('UPDATE social_dispatches SET updated_at = 0'),
+        env.DB
+          .prepare("UPDATE market_overview_quotes SET quoted_at = ? WHERE category = 'crypto'")
+          .bind(scheduledAt - 31 * 60_000),
+        env.DB
+          .prepare(
+            `UPDATE social_automation_accounts
+             SET enabled = 1, circuit_open = 0, platform_checked = 1,
+                 failure_count = 0, last_error = NULL
+             WHERE account_key = 'midas_trading'`,
+          ),
+      ])
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })))
+
+      await runAdminOperationsCron(env, scheduledAt)
+
+      await expect(
+        env.DB
+          .prepare("SELECT status FROM social_auto_runs WHERE slot = 'midas_trading:2026-07-30T18:00'")
+          .first(),
+      ).resolves.toEqual({ status: 'skipped' })
+      await expect(
+        env.DB
+          .prepare("SELECT failure_count FROM social_automation_accounts WHERE account_key = 'midas_trading'")
+          .first(),
+      ).resolves.toEqual({ failure_count: 0 })
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 15_000)
+
   it('moves to the next market after a chart-quality failure', async () => {
     const scheduledAt = Date.parse('2026-07-30T10:00:00.000Z')
     vi.useFakeTimers()

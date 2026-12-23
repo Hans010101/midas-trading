@@ -226,7 +226,7 @@ async function notifySubscribers(
 
 async function refreshScan(env: Env, scheduledTime: number): Promise<void> {
   const [market, stored] = await Promise.all([
-    fetchCryptoMarketScan(14),
+    fetchCryptoMarketScan(14, env.SELF),
     env.DB.prepare('SELECT * FROM telegram_market_scan_states').all<BollScanRow>(),
   ])
   const previous = new Map(stored.results.map((row) => [row.symbol, row]))

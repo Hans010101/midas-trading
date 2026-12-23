@@ -14,6 +14,14 @@
     "mode": "targeted",
     "region": "aws:ap-southeast-1"
   },
+  // Cron invocations ignore placement; calling our own fetch handler through
+  // this binding applies it, so scheduled price reads also leave from Singapore.
+  "services": [
+    {
+      "binding": "SELF",
+      "service": "midas-trading-api"
+    }
+  ],
   "ai": {
     "binding": "AI"
   },

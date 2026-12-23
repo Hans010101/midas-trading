@@ -822,9 +822,9 @@ async function createSocialDrafts(
   let quotes: SocialMarketQuote[] = []
   try {
     // 行情源偶发报错，重试后再退回只有涨跌幅的概览数据。
-    const scan = await fetchCryptoMarketScan(60)
-      .catch(() => scheduler.wait(1_500).then(() => fetchCryptoMarketScan(60)))
-      .catch(() => scheduler.wait(3_000).then(() => fetchCryptoMarketScan(60)))
+    const scan = await fetchCryptoMarketScan(60, env.SELF)
+      .catch(() => scheduler.wait(1_500).then(() => fetchCryptoMarketScan(60, env.SELF)))
+      .catch(() => scheduler.wait(3_000).then(() => fetchCryptoMarketScan(60, env.SELF)))
     quotes = scan
       .filter((item) => !recentSymbols.has(item.symbol) && !isSquareCompetitorRelated(item.symbol))
       .slice(0, 12)
@@ -849,10 +849,11 @@ async function createSocialDrafts(
       .prepare(
         `SELECT symbol, name, last_point, change_pct
          FROM market_overview_quotes
-         WHERE category = 'crypto'
+         WHERE category = 'crypto' AND quoted_at >= ?
          ORDER BY ABS(change_pct) DESC
          LIMIT 12`,
       )
+      .bind(Date.now() - SOCIAL_FALLBACK_MAX_AGE_MS)
       .all<{
         symbol: string
         name: string
@@ -863,7 +864,11 @@ async function createSocialDrafts(
     quotes = allowed.filter((item) => !recentSymbols.has(item.symbol))
     if (quotes.length === 0) quotes = allowed
   }
-  if (quotes.length === 0) throw new HttpError(409, '暂无可用市场数据')
+  if (quotes.length === 0) {
+    // 自动发帖时跳过本时段，不计入熔断的连续失败。
+    if (autoDrafted) return { items: [], provider: 'none' }
+    throw new HttpError(409, '暂无可用市场数据')
+  }
   const draftCount = autoDrafted ? 1 : 2
   const isLegacy = contentProfile === 'legacy_market'
   // 该号由程序选成交额最高的标的，只给模型这一份数据，避免跨标的对比出错。
@@ -1015,6 +1020,8 @@ const GITHUB_PUBLISH_ENDPOINT =
 const SOCIAL_SYMBOL_COOLDOWN_MS = 45 * 60_000
 // 点金 Midas 号每 90 分钟才发一条，冷却须远大于间隔，否则会连着发同一个币
 const SOCIAL_LEGACY_SYMBOL_COOLDOWN_MS = 12 * 60 * 60_000
+// 帖子里写的是“现价”，兜底行情超过 30 分钟就不能用
+const SOCIAL_FALLBACK_MAX_AGE_MS = 30 * 60_000
 const SOCIAL_CROSS_ACCOUNT_COOLDOWN_MS = 3 * 60 * 60_000
 const SOCIAL_CHART_FAILURE_COOLDOWN_MS = 24 * 60 * 60_000
 
