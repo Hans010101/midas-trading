@@ -179,6 +179,44 @@ describe('multi-source market klines', () => {
     expect(upstream).toHaveBeenCalledTimes(2)
   })
 
+  it('completes the latest daily bar after the close, only from the same session', async () => {
+    const at = (value: string) => Date.parse(value) / 1_000
+    let quotedAt = at('2026-12-22T16:00:00-05:00')
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      chart: {
+        error: null,
+        result: [{
+          // 收在当日最高价：high 是单精度，直接用 136.45 会高于 high 而被当成无效 K 线
+          meta: { regularMarketPrice: 136.45, regularMarketTime: quotedAt, gmtoffset: -18_000 },
+          timestamp: [at('2026-12-18T09:30:00-05:00'), at('2026-12-21T09:30:00-05:00'), at('2026-12-22T09:30:00-05:00')],
+          indicators: { quote: [{
+            open: [138, 145, 134.91],
+            high: [142, 146, Math.fround(136.45)],
+            low: [137, 140, 133.89],
+            close: [null, 141.44, null],
+            volume: [1, 2, 3],
+          }] },
+        }],
+      },
+    })))
+    const closes = async (period: string) => {
+      const response = await handleMarketRoute(
+        new Request(`https://api.example.test/api/v1/market/kline?symbol=NVDA&market=us&period=${period}&limit=10`),
+        {} as Env,
+        'market-latest-daily',
+      )
+      const { items } = await response!.json() as { items: { ts: string; close: number }[] }
+      return items.map((item) => [item.ts.slice(0, 10), item.close])
+    }
+
+    expect(await closes('1d')).toEqual([['2026-12-21', 141.44], ['2026-12-22', Math.fround(136.45)]])
+    // 分钟、小时线的空值是没有成交，不补
+    expect(await closes('1h')).toEqual([['2026-12-21', 141.44]])
+    // 盘前：最新价还是上一交易日的
+    quotedAt = at('2026-12-21T16:00:00-05:00')
+    expect(await closes('1d')).toEqual([['2026-12-21', 141.44]])
+  })
+
   it('never combines four-hour candles across trading days', async () => {
     const timestamps = [
       '2026-08-28T14:30:00-04:00',

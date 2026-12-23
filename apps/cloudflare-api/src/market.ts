@@ -67,6 +67,32 @@ export function yahooSymbol(symbol: string, market: string): string {
   throw new HttpError(400, '市场不支持 Yahoo K 线')
 }
 
+export type YahooSession = Readonly<{
+  regularMarketPrice?: number
+  regularMarketTime?: number
+  gmtoffset?: number
+}>
+
+/**
+ * Yahoo 收盘后数小时内，最近一根日线的收盘价为 null（开高低量都有）。用同一交易日的最新成交价补上；
+ * 最新价属于别的交易日时不补。取单精度，与日线其他价格的舍入一致，否则收在最高价时会高出 high。
+ */
+export function fillLatestClose(
+  timestamps: readonly number[],
+  closes: readonly (number | null)[],
+  session: YahooSession | undefined,
+): (number | null)[] {
+  const filled = [...closes]
+  const last = timestamps.length - 1
+  const time = timestamps[last]
+  const price = session?.regularMarketPrice
+  const quotedAt = session?.regularMarketTime
+  if (time === undefined || (filled[last] ?? null) !== null || !price || price <= 0 || !quotedAt) return filled
+  const day = (seconds: number) => Math.floor((seconds + (session.gmtoffset ?? 0)) / 86_400)
+  if (day(time) === day(quotedAt)) filled[last] = Math.fround(price)
+  return filled
+}
+
 function yahooPeriod(period: string): { interval: string; range: string } {
   switch (period) {
     case '1m':
@@ -184,6 +210,7 @@ async function fetchYahooKlinesFromHost(
     chart?: {
       error?: { description?: string } | null
       result?: Array<{
+        meta?: YahooSession
         timestamp?: number[]
         indicators?: {
           quote?: Array<{
@@ -203,11 +230,14 @@ async function fetchYahooKlinesFromHost(
   const chart = payload.chart?.result?.[0]
   const quote = chart?.indicators?.quote?.[0]
   const timestamps = chart?.timestamp ?? []
+  const closes = period === '1d'
+    ? fillLatestClose(timestamps, quote?.close ?? [], chart?.meta)
+    : quote?.close
   const items = timestamps.flatMap((timestamp, index) => {
     const open = quote?.open?.[index]
     const high = quote?.high?.[index]
     const low = quote?.low?.[index]
-    const close = quote?.close?.[index]
+    const close = closes?.[index]
     if (!validOhlc(open, high, low, close)) return []
     const volume = quote?.volume?.[index]
     return [{

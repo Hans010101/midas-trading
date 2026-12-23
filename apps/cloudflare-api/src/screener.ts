@@ -1,4 +1,5 @@
 import { HttpError, jsonResponse, readJsonObject } from './http'
+import { fillLatestClose, type YahooSession } from './market'
 
 type Market = 'cn' | 'us' | 'hk'
 
@@ -135,6 +136,8 @@ async function candles(row: BoardRow): Promise<Candle[]> {
   const payload = (await response.json()) as {
     chart?: {
       result?: Array<{
+        meta?: YahooSession
+        timestamp?: number[]
         indicators?: {
           quote?: Array<{
             high?: Array<number | null>
@@ -146,8 +149,9 @@ async function candles(row: BoardRow): Promise<Candle[]> {
       }>
     }
   }
-  const quote = payload.chart?.result?.[0]?.indicators?.quote?.[0]
-  return (quote?.close ?? []).flatMap((close, index) => {
+  const chart = payload.chart?.result?.[0]
+  const quote = chart?.indicators?.quote?.[0]
+  return fillLatestClose(chart?.timestamp ?? [], quote?.close ?? [], chart?.meta).flatMap((close, index) => {
     const high = quote?.high?.[index]
     const low = quote?.low?.[index]
     const volume = quote?.volume?.[index]

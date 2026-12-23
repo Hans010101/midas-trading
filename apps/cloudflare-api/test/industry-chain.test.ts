@@ -179,6 +179,17 @@ it('fills new companies at once, then refreshes only after every market has clos
   expect(requested).toHaveLength(2)
 })
 
+it('measures returns to the latest session when its close is still missing', async () => {
+  await storeSnapshot(1, { ...snapshot, companies: { us1ORE: '丁美' } })
+  const times = [QUIET - 366 * DAY, QUIET - 31 * DAY, QUIET - DAY, QUIET].map((time) => time / 1_000)
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ spark: { result: [{ symbol: '1ORE', response: [{
+    meta: { regularMarketPrice: 120, regularMarketTime: QUIET / 1_000, gmtoffset: 0 },
+    timestamp: times, indicators: { quote: [{ close: [50, 80, 100, null] }] },
+  }] }] } })))
+  await refreshChainReturns(env, QUIET)
+  expect(await get<ChainCompanyDetail>('/company/us/1ORE')).toMatchObject({ month: 50, year: 140 })
+})
+
 it('takes Hong Kong quotes by turnover and keeps the last board before the open', async () => {
   let amount = '5000'
   const orders = new Set<string | null>()

@@ -12,7 +12,7 @@ import type {
   ChainSummary,
 } from '../../../packages/shared/src'
 import { HttpError, jsonResponse } from './http'
-import { yahooSymbol } from './market'
+import { fillLatestClose, yahooSymbol, type YahooSession } from './market'
 import type { BoardSnapshot } from './market-home'
 
 /** 导入脚本写入 D1 的结构；公司 id = 市场 + 代码，如 cn300750。 */
@@ -262,7 +262,7 @@ export async function handleIndustryChainRoute(
 
 type SparkSeries = {
   symbol?: string
-  response?: { timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }[]
+  response?: { meta?: YahooSession; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }[]
 }
 
 /**
@@ -323,7 +323,7 @@ export async function refreshChainReturns(env: Env, now: number): Promise<void> 
       await env.DB.batch([...batch].map(([symbol, id]) => {
         const item = series.get(symbol)
         const times = item?.timestamp ?? []
-        const closes = item?.indicators?.quote?.[0]?.close ?? []
+        const closes = fillLatestClose(times, item?.indicators?.quote?.[0]?.close ?? [], item?.meta)
         return env.DB
           .prepare(
             `INSERT INTO industry_chain_returns (company_id, month_pct, year_pct, updated_at)
