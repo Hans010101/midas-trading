@@ -34,6 +34,7 @@ const STATIC_PAGES: Array<[path: string, priority: number]> = [
   ['/lab/assistant', 0.5],
   ['/academy', 0.9],
   ['/academy/glossary', 0.9],
+  ['/chain', 0.8],
   ['/calendar', 0.6],
   ['/news', 0.8],
   ['/about', 0.5],
@@ -78,7 +79,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const staticEntries: MetadataRoute.Sitemap = STATIC_PAGES.map(([path, priority]) => ({
     url: `${BASE}${path}`,
     priority,
-    changeFrequency: path === '/news' ? 'hourly' : path === '/' ? 'weekly' : 'monthly',
+    changeFrequency: path === '/news' ? 'hourly' : path === '/chain' ? 'daily' : path === '/' ? 'weekly' : 'monthly',
     ...staticAlternates(path),
   }))
 

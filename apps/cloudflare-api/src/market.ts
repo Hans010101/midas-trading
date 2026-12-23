@@ -55,7 +55,7 @@ const SYMBOLS: readonly SymbolMeta[] = [
   { symbol: 'DOGE/USDT', market: 'crypto', name: '狗狗币', name_en: 'Dogecoin' },
 ]
 
-function yahooSymbol(symbol: string, market: string): string {
+export function yahooSymbol(symbol: string, market: string): string {
   const normalized = symbol.trim().toUpperCase()
   if (market === 'us') return normalized
   if (market === 'hk') {

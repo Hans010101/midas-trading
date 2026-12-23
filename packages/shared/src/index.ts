@@ -22,6 +22,50 @@ export interface IndustryNews {
   items: IndustryBulletin[]
 }
 
+export type ChainMarket = Exclude<Market, 'crypto'>
+export type ChainStage = 'up' | 'mid' | 'down'
+/** 涨跌幅,单位 %;取不到时为 null。 */
+export interface ChainReturns { today: number | null; month: number | null; year: number | null }
+export interface ChainName { name: string; nameEn: string }
+export interface ChainSummary extends ChainName, ChainReturns {
+  key: string
+  group: number
+  segmentCount: number
+  companyCount: number
+  /** 瓶颈分 ≥ 20 的环节数。 */
+  bottleneckCount: number
+}
+export interface ChainMap {
+  groups: ChainName[]
+  chains: ChainSummary[]
+  links: { from: string; to: string }[]
+}
+export interface ChainCompany { market: ChainMarket; symbol: string; name: string; today: number | null }
+export interface ChainSegment {
+  name: string
+  stage: ChainStage
+  score: number | null
+  concentration: string | null
+  companies: ChainCompany[]
+}
+export interface ChainDetail extends ChainSummary {
+  groupName: ChainName
+  outlook: string | null
+  segments: ChainSegment[]
+  related: (ChainName & { key: string; label: string })[]
+}
+export interface ChainCompanyDetail extends ChainReturns {
+  market: ChainMarket
+  symbol: string
+  name: string
+  lastPrice: number | null
+  positions: (ChainName & { key: string; stage: ChainStage; segment: string; index: number })[]
+}
+export type ChainSearchHit =
+  | { type: 'company'; market: ChainMarket; symbol: string; name: string }
+  | (ChainName & { type: 'chain'; key: string })
+  | (ChainName & { type: 'segment'; key: string; stage: ChainStage; segment: string; index: number })
+
 export type Period = '1m' | '5m' | '15m' | '30m' | '1h' | '1d' | '1w'
 
 export const MARKETS = ['cn', 'us', 'crypto', 'hk'] as const satisfies readonly Market[]

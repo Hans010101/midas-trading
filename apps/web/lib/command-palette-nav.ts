@@ -27,6 +27,7 @@ export interface FuncPage {
 /** 功能页快速跳转(★不含训练营 —— 系统性学习模块,不适合快速跳)· 路由均已核实存在 */
 export const FUNC_PAGES: readonly FuncPage[] = [
   { label: '终端', href: '/workbench', hint: '工作台' },
+  { label: '产业链全景图', href: '/chain', hint: '上中下游与公司' },
   { label: '策略研究室', href: '/lab/assistant', hint: '沙盘 + 回测' },
   { label: '个人中心', href: '/account/membership', hint: '账户信息' },
   { label: '自选', href: '/watchlist', hint: '自选汇总' },

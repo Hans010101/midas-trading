@@ -1,6 +1,6 @@
 # Midas Trading · Cloudflare 数据源矩阵
 
-更新日期：2026-07-28
+更新日期：2026-12-23
 
 本项目只读参考旧 `midas` 的数据字段、周期、时区和降级经验，不调用旧项目 API，
 也不写入旧项目数据库。数据采集与缓存全部运行在 Midas Trading 自己的 Cloudflare
@@ -15,6 +15,9 @@ Worker 和 D1 中。
 | 恐慌贪婪指数 | Alternative.me FGI | 失败时标记不可用 | 不再使用固定 0 占位 |
 | 美股 K 线 | Yahoo Finance query1 chart | Yahoo Finance query2 chart | 支持分钟、小时、日、周周期 |
 | 美股看板 | Nasdaq screener | 新浪批量报价（沿用上一份快照的名单与行业） | Nasdaq 自 2026-12-17 起返回 520；备用源不会发现新上市股票 |
+| 港股看板 | 新浪港股列表（成交额前 900 只） | D1 最近成功快照 | 开盘前成交额清零时沿用上一份快照 |
+| 产业链结构 | `scripts/import-industry-chains.mjs` 导入 D1 | `--activate <版本>` 切回旧版 | 研究数据不进仓库；涨跌取三地看板 |
+| 产业链近 1 月/近 1 年 | Yahoo Finance spark（按公司批量） | D1 上一次结果 | 三地收盘后分批更新；产业值为链上 A 股简单平均，没有 A 股时取全部公司 |
 | A 股 K 线 | Yahoo Finance 沪深映射 | Yahoo Finance query2 | Worker 侧避免引入仅适合常驻 Python 的 AKShare |
 | 港股 K 线 | Yahoo Finance `.HK` 映射 | Yahoo Finance query2 | 统一五位港股代码 |
 | 三地市场首页 | Yahoo 报价采集 | D1 最近成功快照 | 每 10 分钟轮换刷新，单次失败不清空旧快照 |

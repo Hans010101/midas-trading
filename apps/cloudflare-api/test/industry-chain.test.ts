@@ -1,0 +1,176 @@
+import { env } from 'cloudflare:workers'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import type { ChainCompanyDetail, ChainDetail, ChainMap, ChainSearchHit } from '../../../packages/shared/src'
+import { changeSince, handleIndustryChainRoute, refreshChainReturns, type ChainSnapshot } from '../src/industry-chain'
+import { refreshMarketBoard } from '../src/market-home'
+
+const DAY = 86_400_000
+// 2026-12-22 22:00 UTC = 北京时间次日 06:00，三地均已收盘。
+const QUIET = Date.UTC(2026, 11, 22, 22)
+
+const snapshot: ChainSnapshot = {
+  groups: [{ name: '资源', nameEn: 'Resources' }, { name: '整机', nameEn: 'Systems' }],
+  chains: [
+    {
+      key: 'ore', name: '示例矿业', nameEn: 'Sample Ore', group: 0, outlook: null,
+      segments: [{ name: '采选', stage: 'up', score: 21, concentration: '前三约60%', companies: ['cn600001', 'cn600002', 'us1ORE'] }],
+    },
+    {
+      key: 'car', name: '示例整车', nameEn: 'Sample Car', group: 1, outlook: '销量 +5%',
+      segments: [
+        { name: '矿石加工', stage: 'up', score: 19, concentration: null, companies: ['cn600002'] },
+        { name: '总装', stage: 'down', score: null, concentration: null, companies: ['cn600002', 'hk01234'] },
+      ],
+    },
+    {
+      key: 'coin', name: '示例海外', nameEn: 'Sample Offshore', group: 1, outlook: null,
+      segments: [{ name: '海外平台', stage: 'mid', score: null, concentration: null, companies: ['us1ORE'] }],
+    },
+  ],
+  companies: { cn600001: '甲矿', cn600002: '乙车旧名', hk01234: '丙港', us1ORE: '丁美' },
+  links: [{ from: 'ore', to: 'car', label: '钢材' }],
+}
+
+async function storeSnapshot(version: number, data: ChainSnapshot): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare('UPDATE industry_chain_snapshots SET active = 0'),
+    env.DB.prepare('INSERT INTO industry_chain_snapshots (version, active, payload_json) VALUES (?, 1, ?)')
+      .bind(version, JSON.stringify(data)),
+  ])
+}
+
+async function storeBoard(market: string, rows: [symbol: string, name: string, pct: number][], quotedAt = 1): Promise<void> {
+  const payload = {
+    market, quoted_at: quotedAt,
+    rows: rows.map(([symbol, name, pct]) => ({ symbol, name, sector: '', last_price: 10, prev_close: 10, change_amount: 0, change_pct: pct, amount: 1, volume: 1 })),
+  }
+  await env.DB.prepare('INSERT OR REPLACE INTO market_home_boards (market, payload_json, quoted_at, updated_at) VALUES (?, ?, ?, ?)')
+    .bind(market, JSON.stringify(payload), quotedAt, quotedAt).run()
+}
+
+async function get<T>(path: string): Promise<T> {
+  const response = await handleIndustryChainRoute(new Request(`https://api.test/api/v1/industry/chains${path}`), env, 'test')
+  expect(response?.status).toBe(200)
+  return await response!.json() as T
+}
+
+beforeEach(async () => {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM industry_chain_snapshots'),
+    env.DB.prepare('DELETE FROM industry_chain_returns'),
+    env.DB.prepare('DELETE FROM market_home_boards'),
+  ])
+})
+afterEach(() => vi.unstubAllGlobals())
+
+it('reports the feature as unavailable until a snapshot is imported', async () => {
+  await expect(get('')).rejects.toMatchObject({ status: 503 })
+})
+
+it('averages mainland constituents and falls back to every market only without them', async () => {
+  await storeSnapshot(1, snapshot)
+  await storeBoard('cn', [['600001', '甲矿', 2], ['600002', '乙车', -1]])
+  await storeBoard('us', [['1ORE', 'Ore Inc', 30]])
+  const map = await get<ChainMap>('')
+  expect(map.links).toEqual([{ from: 'ore', to: 'car' }])
+  expect(map.chains.map(({ key, today, month, companyCount, segmentCount, bottleneckCount }) =>
+    ({ key, today, month, companyCount, segmentCount, bottleneckCount }))).toEqual([
+    { key: 'ore', today: 0.5, month: null, companyCount: 3, segmentCount: 1, bottleneckCount: 1 },
+    { key: 'car', today: -1, month: null, companyCount: 2, segmentCount: 2, bottleneckCount: 0 },
+    { key: 'coin', today: 30, month: null, companyCount: 1, segmentCount: 1, bottleneckCount: 0 },
+  ])
+})
+
+it('serves chain and company details, and picks up new quotes and versions', async () => {
+  await storeSnapshot(1, snapshot)
+  await storeBoard('cn', [['600002', '乙车', -1]])
+  const detail = await get<ChainDetail>('/car')
+  expect(detail).toMatchObject({ groupName: { name: '整机' }, outlook: '销量 +5%', related: [{ key: 'ore', label: '钢材' }] })
+  expect(detail.segments[1]?.companies).toEqual([
+    { market: 'cn', symbol: '600002', name: '乙车', today: -1 },
+    { market: 'hk', symbol: '01234', name: '丙港', today: null },
+  ])
+  const company = await get<ChainCompanyDetail>('/company/cn/600002')
+  expect(company).toMatchObject({ name: '乙车', lastPrice: 10, today: -1 })
+  expect(company.positions.map(({ key, segment, index }) => [key, segment, index]))
+    .toEqual([['ore', '采选', 0], ['car', '矿石加工', 0], ['car', '总装', 1]])
+
+  await storeBoard('cn', [['600002', '乙车', 4]], 2)
+  expect((await get<ChainCompanyDetail>('/company/cn/600002')).today).toBe(4)
+  await storeSnapshot(2, { ...snapshot, chains: snapshot.chains.slice(0, 1), links: [] })
+  expect((await get<ChainMap>('')).chains).toHaveLength(1)
+  await expect(get('/car')).rejects.toMatchObject({ status: 404 })
+  await expect(get('/company/cn/999999')).rejects.toMatchObject({ status: 404 })
+})
+
+it('searches companies, codes, chains and segments with exact matches first', async () => {
+  await storeSnapshot(1, snapshot)
+  const search = (query: string) => get<ChainSearchHit[]>(`/search?q=${encodeURIComponent(query)}`)
+  expect((await search('矿')).map((hit) => hit.type)).toEqual(['segment', 'chain', 'company'])
+  expect((await search('矿石加工'))[0]).toMatchObject({ type: 'segment', key: 'car', index: 0 })
+  expect(await search('01234')).toEqual([{ type: 'company', market: 'hk', symbol: '01234', name: '丙港' }])
+  expect((await search('sample car'))[0]).toMatchObject({ type: 'chain', key: 'car' })
+  expect(await search('不存在')).toEqual([])
+  await expect(search(' ')).rejects.toMatchObject({ status: 422 })
+})
+
+it('leaves other routes alone and rejects writes', async () => {
+  const call = (path: string, method = 'GET') => handleIndustryChainRoute(new Request(`https://api.test${path}`, { method }), env, 'test')
+  expect(await call('/api/v1/industry/news')).toBeNull()
+  expect((await call('/api/v1/industry/chains', 'POST'))?.status).toBe(405)
+})
+
+it('measures a change from the last close on or before the target day', () => {
+  const at = (day: number) => Date.UTC(2026, 0, day) / 1_000
+  expect(changeSince([at(1), at(2), at(20), at(33)], [100, 110, null, 121], 30)).toBeCloseTo(10)
+  expect(changeSince([at(5), at(33)], [100, 121], 30)).toBeNull()
+  expect(changeSince([], [], 30)).toBeNull()
+  // 停牌:基准日前半个月没有成交
+  expect(changeSince([at(1), at(60)], [100, 121], 30)).toBeNull()
+  // 未复权的合股只影响跨过它的区间
+  expect(changeSince([at(1), at(10), at(40)], [0.1, 0.1, 2], 30)).toBeNull()
+  expect(changeSince([at(1), at(9), at(40)], [0.1, 2, 2.2], 30)).toBeCloseTo(10)
+})
+
+it('fills new companies at once, then refreshes only after every market has closed', async () => {
+  await storeSnapshot(1, snapshot)
+  const requested: string[][] = []
+  let down = false
+  vi.stubGlobal('fetch', vi.fn(async (input: URL) => {
+    if (down) return new Response('', { status: 429 })
+    const symbols = input.searchParams.get('symbols')!.split(',')
+    requested.push(symbols)
+    const times = [QUIET - 366 * DAY, QUIET - 31 * DAY, QUIET].map((time) => time / 1_000)
+    return Response.json({ spark: { result: symbols.filter((symbol) => symbol !== '1234.HK')
+      .map((symbol) => ({ symbol, response: [{ timestamp: times, indicators: { quote: [{ close: [50, 80, 100] }] } }] })) } })
+  }))
+  const daytime = QUIET - 16 * 3_600_000
+  down = true
+  await refreshChainReturns(env, daytime)
+  expect((await get<ChainMap>('')).chains[0]?.month).toBeNull()
+  down = false
+  await refreshChainReturns(env, daytime)
+  expect(requested[0]?.sort()).toEqual(['1234.HK', '1ORE', '600001.SS', '600002.SS'])
+  expect((await get<ChainMap>('')).chains[0]).toMatchObject({ month: 25, year: 100 })
+  expect(await get<ChainCompanyDetail>('/company/hk/01234')).toMatchObject({ month: null, year: null })
+  await refreshChainReturns(env, daytime + 13 * 3_600_000 - 1)
+  expect(requested).toHaveLength(1)
+  await refreshChainReturns(env, QUIET)
+  expect(requested).toHaveLength(2)
+})
+
+it('takes Hong Kong quotes by turnover and keeps the last board before the open', async () => {
+  let amount = '5000'
+  const orders = new Set<string | null>()
+  vi.stubGlobal('fetch', vi.fn(async (input: URL) => {
+    orders.add(input.searchParams.get('sort'))
+    return Response.json(input.searchParams.get('page') === '1'
+      ? [{ symbol: '09988', name: '示例', lasttrade: '80', prevclose: '79', pricechange: '1', changepercent: '1.27', volume: '10', amount }]
+      : [])
+  }))
+  expect((await refreshMarketBoard(env, 'hk')).rows).toHaveLength(1)
+  expect([...orders]).toEqual(['amount'])
+  amount = '0'
+  await expect(refreshMarketBoard(env, 'hk')).rejects.toThrow('before the open')
+})

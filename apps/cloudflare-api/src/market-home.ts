@@ -9,7 +9,7 @@ type AssetMeta = Readonly<{
   sector: string
 }>
 
-type SpotQuote = Readonly<{
+export type SpotQuote = Readonly<{
   symbol: string
   name: string
   sector: string
@@ -30,7 +30,7 @@ type SectorSummary = Readonly<{
   leader_change_pct: number
 }>
 
-type BoardSnapshot = Readonly<{
+export type BoardSnapshot = Readonly<{
   market: Market
   rows: SpotQuote[]
   quoted_at: number
@@ -319,6 +319,7 @@ async function fetchUsRows(env: Env): Promise<SpotQuote[]> {
   }
 }
 
+/** 只取成交额前 900 只；此前按代码升序截取，01700 之后的港股全部缺失。 */
 async function fetchHkRows(): Promise<SpotQuote[]> {
   type SinaRow = Record<string, unknown>
   const pages = await Promise.all(
@@ -327,15 +328,15 @@ async function fetchHkRows(): Promise<SpotQuote[]> {
       url.search = new URLSearchParams({
         page: String(index + 1),
         num: '60',
-        sort: 'symbol',
-        asc: '1',
+        sort: 'amount',
+        asc: '0',
         node: 'qbgg_hk',
         _s_r_a: 'init',
       }).toString()
       return fetchJson<SinaRow[]>(url)
     }),
   )
-  return pages.flat().flatMap((row) => {
+  const rows = pages.flat().flatMap((row) => {
     const item = spotQuote(
       'hk',
       String(row.symbol ?? ''),
@@ -349,6 +350,11 @@ async function fetchHkRows(): Promise<SpotQuote[]> {
     )
     return item ? [item] : []
   })
+  // 开盘前成交额清零，排序失去意义；抛错以保留上一份快照。
+  if (rows.filter((row) => row.amount > 0).length < rows.length / 2) {
+    throw new Error('hk turnover has been reset before the open')
+  }
+  return rows
 }
 
 export async function refreshMarketBoard(

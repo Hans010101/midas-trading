@@ -19,6 +19,7 @@ import { handleBacktestRoute } from './backtest'
 import { handleBotPresetRoute } from './bot-preset'
 import { handleBollScanRoute, runTelegramMarketCron } from './boll-scan'
 import { handleCryptoMarketRoute } from './crypto-market'
+import { handleIndustryChainRoute, refreshChainReturns } from './industry-chain'
 import { handleIndustryNewsRoute, refreshIndustryNews } from './industry-news'
 import { handleEconRoute, refreshEconCalendar, runEconReminderScan } from './econ'
 import { handleChanAnalysisRoute } from './chan-analysis'
@@ -168,6 +169,7 @@ export default {
         (await handleBollScanRoute(request, env, requestId)) ??
         (await handleCryptoMarketRoute(request, requestId)) ??
         (await handleIndustryNewsRoute(request, env, requestId)) ??
+        (await handleIndustryChainRoute(request, env, requestId)) ??
         (await handleEconRoute(request, env, requestId)) ??
         (await handleOverviewRoute(request, env, requestId)) ??
         (await handleMarketHomeRoute(request, env, requestId)) ??
@@ -272,6 +274,9 @@ export default {
             promise: runAdminOperationsCron(env, controller.scheduledTime),
           },
         ]
+    if (minute % 10 === 0) {
+      tasks.push({ name: 'chain_returns', promise: refreshChainReturns(env, controller.scheduledTime) })
+    }
     tasks.push({ name: 'telegram_webhook', promise: ensureTelegramWebhook(env) })
     tasks.push({
       name: 'telegram_market_scan',

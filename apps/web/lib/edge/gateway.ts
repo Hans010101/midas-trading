@@ -74,6 +74,7 @@ const SHORT_TTL_PREFIXES = [
   '/hk',
   '/screener',
   '/calendar',
+  '/chain',
 ] as const
 
 function startsWithSegment(pathname: string, prefix: string): boolean {
