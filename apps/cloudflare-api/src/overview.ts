@@ -108,44 +108,85 @@ function finitePositive(value: unknown): number | null {
     : null
 }
 
-async function fetchYahooQuote(config: QuoteConfig): Promise<OverviewRow | null> {
+export type YahooChart = Readonly<{
+  meta?: {
+    regularMarketPrice?: number
+    chartPreviousClose?: number
+    regularMarketTime?: number
+    gmtoffset?: number
+  }
+  timestamp?: number[]
+  indicators?: { quote?: Array<{ close?: Array<number | null> }> }
+}>
+
+async function fetchYahooChart(
+  symbol: string,
+  range: string,
+  interval: string,
+): Promise<YahooChart | undefined> {
   const url = new URL(
-    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(config.symbol)}`,
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}`,
   )
-  url.searchParams.set('range', '5d')
-  url.searchParams.set('interval', '1d')
+  url.searchParams.set('range', range)
+  url.searchParams.set('interval', interval)
   const response = await fetch(url, {
     headers: { 'user-agent': 'Midas-Trading-Cloudflare/1.0' },
     signal: AbortSignal.timeout(8_000),
   })
-  if (!response.ok) throw new Error(`Yahoo ${config.symbol}: HTTP ${response.status}`)
-  const payload = (await response.json()) as {
-    chart?: {
-      result?: Array<{
-        meta?: {
-          regularMarketPrice?: number
-          chartPreviousClose?: number
-          previousClose?: number
-          regularMarketTime?: number
-        }
-        timestamp?: number[]
-        indicators?: { quote?: Array<{ close?: Array<number | null> }> }
-      }>
-    }
-  }
-  const chart = payload.chart?.result?.[0]
-  const closes = chart?.indicators?.quote?.[0]?.close?.filter(
-    (value): value is number => typeof value === 'number' && Number.isFinite(value),
-  ) ?? []
-  const last = finitePositive(chart?.meta?.regularMarketPrice) ??
-    finitePositive(closes.at(-1))
-  const previous = finitePositive(chart?.meta?.chartPreviousClose) ??
-    finitePositive(chart?.meta?.previousClose) ??
-    finitePositive(closes.at(-2))
+  if (!response.ok) throw new Error(`Yahoo ${symbol}: HTTP ${response.status}`)
+  const payload = (await response.json()) as { chart?: { result?: YahooChart[] } }
+  return payload.chart?.result?.[0]
+}
+
+/** 当前交易日之前的 K 线收盘价（按交易所当地日期），缺失的保留为 null。 */
+function closesBeforeSession(chart: YahooChart | undefined, marketTime: number) {
+  const offset = chart?.meta?.gmtoffset ?? 0
+  const day = (seconds: number) => Math.floor((seconds + offset) / 86_400)
+  const closes = chart?.indicators?.quote?.[0]?.close ?? []
+  return (chart?.timestamp ?? []).flatMap((time, index) =>
+    day(time) < day(marketTime) ? [finitePositive(closes[index])] : [])
+}
+
+/**
+ * 上一交易日收盘价。5 日图的 chartPreviousClose 是 5 天前的收盘价，不能当昨收用。
+ * - 期货、外汇近 24 小时交易，直接用单日图的 chartPreviousClose。
+ * - 指数用前一根日线；Yahoo 有时缺昨天那根，此时改用单日图；
+ *   单日图偶尔滞后一天（等于更早的某根日线），再改用小时线。
+ */
+export async function yahooPreviousClose(
+  symbol: string,
+  daily: YahooChart,
+  fetchChart: (range: string, interval: string) => Promise<YahooChart | undefined>,
+): Promise<number | null> {
+  const intraday = async () =>
+    finitePositive((await fetchChart('1d', '1d'))?.meta?.chartPreviousClose)
+  if (/=[FX]$/u.test(symbol) || symbol === 'DX-Y.NYB') return intraday()
+
+  const marketTime = daily.meta?.regularMarketTime ?? daily.timestamp?.at(-1) ?? 0
+  const earlier = closesBeforeSession(daily, marketTime)
+  const latest = earlier.at(-1)
+  if (latest) return latest
+
+  const previous = await intraday()
+  const lagging = previous !== null &&
+    earlier.some((close) => close !== null && Math.abs(close / previous - 1) < 1e-5)
+  if (previous !== null && !lagging) return previous
+  return closesBeforeSession(await fetchChart('5d', '1h'), marketTime)
+    .filter((close) => close !== null)
+    .at(-1) ?? null
+}
+
+async function fetchYahooQuote(config: QuoteConfig): Promise<OverviewRow | null> {
+  const chart = await fetchYahooChart(config.symbol, '5d', '1d')
+  if (!chart) return null
+  const last = finitePositive(chart.meta?.regularMarketPrice) ??
+    finitePositive(chart.indicators?.quote?.[0]?.close?.filter((close) => finitePositive(close) !== null).at(-1))
+  const previous = await yahooPreviousClose(config.symbol, chart, (range, interval) =>
+    fetchYahooChart(config.symbol, range, interval))
   if (last === null || previous === null) return null
   const change = last - previous
   const quotedAt =
-    (chart?.meta?.regularMarketTime ?? chart?.timestamp?.at(-1) ?? Math.floor(Date.now() / 1_000)) *
+    (chart.meta?.regularMarketTime ?? chart.timestamp?.at(-1) ?? Math.floor(Date.now() / 1_000)) *
     1_000
   return {
     ...config,
