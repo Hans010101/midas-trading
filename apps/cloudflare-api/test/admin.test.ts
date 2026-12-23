@@ -500,7 +500,7 @@ describe('independent Cloudflare administrator controls', () => {
         }),
         { ...env, BINANCE_SQUARE_PUBLISH_MODE: 'github', GITHUB_PUBLISH_TOKEN: 'test-token' } as Env,
         'test-competitor-policy',
-      )).rejects.toMatchObject({ status: 409, message: '发布策略过滤：涉及 OKX、Coinbase、Kraken、Upbit 或关联项目' })
+      )).rejects.toMatchObject({ status: 409, message: '发布策略过滤：涉及竞品交易所或关联项目' })
       expect(await env.DB.prepare('SELECT compliance_passed,status FROM social_drafts WHERE id = ?')
         .bind(draft!.id).first()).toEqual({ compliance_passed: 0, status: 'failed' })
     }

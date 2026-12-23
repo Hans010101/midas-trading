@@ -45,7 +45,12 @@ describe('Binance Square publishing adapter', () => {
       '업비트 신규 거래지원', 'Dunamu 公司新闻', '두나무', 'https://global.upbit.com',
       'Base 链升级', 'Base network TVL', 'https://base.org', 'Base App 更新',
       'cbBTC', '$cbETH', 'cbXRP/USDT', '$COIN', 'Ink 生态', 'Ink L2',
-      'https://inkonchain.com', '$INK', 'INK/USDT']) {
+      'https://inkonchain.com', '$INK', 'INK/USDT',
+      'Bybit 上线新币', 'By\u200bbit', 'HTX 研究员指出', '火币HTX首席分析师', 'Huobi',
+      'Bitget 拿到牌照', 'BGB/USDT', 'Gate 这波操作', 'gate.io 公告', 'Gate US 认证', '$GT',
+      'KuCoin 公告', 'KCS/USDT', 'MEXC', 'Bithumb 警示资产', '빗썸', 'Bitfinex 巨鲸', '$LEO',
+      'Crypto.com 上市', 'CRO 解锁', 'Mantle 网络', 'MNT/USDT', 'Deribit 期权', 'Backpack 获批',
+      '币安和 Bitget 等平台', 'Hyperliquid 巨鲸', 'HYPE/USDT', '$hype', 'HYPE现货ETF']) {
       expect(isSquareCompetitorRelated(text)).toBe(true)
     }
     expect(isSquareCompetitorRelated('中性 BTC 新闻', 'OKX Public Trades')).toBe(true)
@@ -56,6 +61,12 @@ describe('Binance Square publishing adapter', () => {
     expect(isSquareCompetitorRelated('Bitcoin lookback period, base case and base currency',
       'BTC/USDT', 'CoinDesk', 'linking markets')).toBe(false)
     expect(isSquareCompetitorRelated('Bitcoin uptrend: BTC/USDT', 'CoinDesk')).toBe(false)
+    for (const text of ['币安上线新币', 'A gateway for investigators', 'Golden Gate Bridge',
+      'Gate-all-around 芯片工艺', 'growth of 5% gt last year', 'Leo 发文称', 'TRX/USDT 孙宇晨',
+      'microcosm and macro data', 'a backpack full of cash', 'AI hype fades',
+      'cryptography used by Bitcoin', 'ETF run by Bitwise', 'Strategy scoops up Bitcoin']) {
+      expect(isSquareCompetitorRelated(text), text).toBe(false)
+    }
     const upstream = vi.fn()
     vi.stubGlobal('fetch', upstream)
     for (const account of ['midas_trading', 'legacy_midas'] as const) {
