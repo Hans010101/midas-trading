@@ -50,7 +50,8 @@ describe('Binance Square publishing adapter', () => {
       'Bitget 拿到牌照', 'BGB/USDT', 'Gate 这波操作', 'gate.io 公告', 'Gate US 认证', '$GT',
       'KuCoin 公告', 'KCS/USDT', 'MEXC', 'Bithumb 警示资产', '빗썸', 'Bitfinex 巨鲸', '$LEO',
       'Crypto.com 上市', 'CRO 解锁', 'Mantle 网络', 'MNT/USDT', 'Deribit 期权', 'Backpack 获批',
-      '币安和 Bitget 等平台', 'Hyperliquid 巨鲸', 'HYPE/USDT', '$hype', 'HYPE现货ETF']) {
+      '币安和 Bitget 等平台', '巨鲸在 Hyperliquid 开多 BTC',
+      'Hyperliquid weekly fees', 'Hyperliquid（HYPE）上涨，Hyperliquid 平台手续费创新高']) {
       expect(isSquareCompetitorRelated(text)).toBe(true)
     }
     expect(isSquareCompetitorRelated('中性 BTC 新闻', 'OKX Public Trades')).toBe(true)
@@ -64,6 +65,8 @@ describe('Binance Square publishing adapter', () => {
     for (const text of ['币安上线新币', 'A gateway for investigators', 'Golden Gate Bridge',
       'Gate-all-around 芯片工艺', 'growth of 5% gt last year', 'Leo 发文称', 'TRX/USDT 孙宇晨',
       'microcosm and macro data', 'a backpack full of cash', 'AI hype fades',
+      'HYPE/USDT', '$HYPE 24 小时上涨', 'HYPE 现货 ETF 净流入', 'Hyperliquid（HYPE）上涨 5.39%',
+      'Grayscale Hyperliquid Staking ETF（HYPG）', '灰度 Hyperliquid 质押 ETF HYPG',
       'cryptography used by Bitcoin', 'ETF run by Bitwise', 'Strategy scoops up Bitcoin']) {
       expect(isSquareCompetitorRelated(text), text).toBe(false)
     }
