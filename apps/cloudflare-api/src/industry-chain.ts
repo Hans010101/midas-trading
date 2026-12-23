@@ -54,6 +54,7 @@ const DAY = 86_400_000
 const BOTTLENECK_SCORE = 20
 const RETURNS_BATCH = 20
 const RETURNS_PER_RUN = 100
+const RETURNS_KEEP = 7 * DAY
 const SEARCH_LIMIT = 30
 const MAX_DAILY_RATIO = 3
 
@@ -290,6 +291,7 @@ export function changeSince(timestamps: number[], closes: (number | null)[], day
 /**
  * 每次更新最久未更新的一批公司，避免集中请求行情源。已有数据的只在北京时间
  * 05:00–08:00（三地均已收盘）更新；新导入、从未取过的公司随时补取。
+ * 行情源偶尔会漏掉个别公司：保留原值，下一轮再取；连续缺失超过 RETURNS_KEEP 才清空。
  */
 export async function refreshChainReturns(env: Env, now: number): Promise<void> {
   const quiet = new Date(now).getUTCHours() >= 21
@@ -324,6 +326,17 @@ export async function refreshChainReturns(env: Env, now: number): Promise<void> 
         const item = series.get(symbol)
         const times = item?.timestamp ?? []
         const closes = fillLatestClose(times, item?.indicators?.quote?.[0]?.close ?? [], item?.meta)
+        if (!closes.some(Boolean)) {
+          return env.DB
+            .prepare(
+              `INSERT INTO industry_chain_returns (company_id, month_pct, year_pct, updated_at)
+               VALUES (?, NULL, NULL, ?)
+               ON CONFLICT (company_id) DO UPDATE SET
+                 month_pct = NULL, year_pct = NULL, updated_at = excluded.updated_at
+               WHERE (month_pct IS NULL AND year_pct IS NULL) OR updated_at < ?`,
+            )
+            .bind(id, now, now - RETURNS_KEEP)
+        }
         return env.DB
           .prepare(
             `INSERT INTO industry_chain_returns (company_id, month_pct, year_pct, updated_at)

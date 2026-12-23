@@ -179,6 +179,32 @@ it('fills new companies at once, then refreshes only after every market has clos
   expect(requested).toHaveLength(2)
 })
 
+it('keeps stored returns when the source skips a company, and drops them after a week', async () => {
+  await storeSnapshot(1, { ...snapshot, companies: { us1ORE: '丁美', hk01234: '丙港' } })
+  const requested: string[] = []
+  let skipped = false
+  vi.stubGlobal('fetch', vi.fn(async (input: URL) => {
+    requested.push(input.searchParams.get('symbols')!)
+    return Response.json({ spark: { result: [
+      { symbol: 'OTHER', response: [{}] },
+      ...(skipped ? [] : [{ symbol: '1ORE', response: [{
+        timestamp: [QUIET - 366 * DAY, QUIET - 31 * DAY, QUIET].map((time) => time / 1_000),
+        indicators: { quote: [{ close: [50, 80, 100] }] },
+      }] }]),
+    ] } })
+  }))
+  const ore = () => get<ChainCompanyDetail>('/company/us/1ORE')
+  await refreshChainReturns(env, QUIET)
+  skipped = true
+  await refreshChainReturns(env, QUIET + DAY)
+  expect(await ore()).toMatchObject({ month: 25, year: 100 })
+  // 漏掉的下一轮就重取；一直没有数据的当天不再重复请求
+  await refreshChainReturns(env, QUIET + DAY + 600_000)
+  expect(requested.at(-1)).toBe('1ORE')
+  await refreshChainReturns(env, QUIET + 8 * DAY)
+  expect(await ore()).toMatchObject({ month: null, year: null })
+})
+
 it('measures returns to the latest session when its close is still missing', async () => {
   await storeSnapshot(1, { ...snapshot, companies: { us1ORE: '丁美' } })
   const times = [QUIET - 366 * DAY, QUIET - 31 * DAY, QUIET - DAY, QUIET].map((time) => time / 1_000)
