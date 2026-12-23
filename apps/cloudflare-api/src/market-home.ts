@@ -90,6 +90,9 @@ const CN_SECTORS_URL =
   'https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php'
 const US_SPOT_URL =
   'https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&download=true'
+const US_QUOTE_URL = 'https://hq.sinajs.cn/list='
+const US_QUOTE_BATCH_SIZE = 500
+const US_QUOTE_STALE_MS = 4 * 86_400_000
 const HK_SPOT_URL =
   'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHKStockData'
 
@@ -104,13 +107,13 @@ function numeric(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-async function fetchJson<T>(url: URL | string): Promise<T> {
+async function fetchJson<T>(url: URL | string, timeoutMs = 30_000): Promise<T> {
   const response = await fetch(url, {
     headers: {
       accept: 'application/json',
       'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0',
     },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!response.ok) throw new Error(`market source HTTP ${response.status}`)
   return (await response.json()) as T
@@ -194,10 +197,10 @@ async function fetchCnSnapshot(): Promise<Pick<BoardSnapshot, 'rows' | 'sectors'
   return { rows, sectors }
 }
 
-async function fetchUsRows(): Promise<SpotQuote[]> {
+async function fetchNasdaqRows(): Promise<SpotQuote[]> {
   const payload = await fetchJson<{
     data?: { rows?: Array<Record<string, unknown>> }
-  }>(US_SPOT_URL)
+  }>(US_SPOT_URL, 10_000)
   return (payload.data?.rows ?? []).flatMap((row) => {
     const last = numeric(row.lastsale)
     const change = numeric(row.netchange)
@@ -216,6 +219,104 @@ async function fetchUsRows(): Promise<SpotQuote[]> {
     )
     return item ? [item] : []
   })
+}
+
+function sinaUsCode(symbol: string): string {
+  return `gb_${symbol.trim().toLowerCase().replace(/[^a-z0-9]/gu, '$')}`
+}
+
+/** 新浪最后成交时间形如 "Dec 22 04:00PM EST"，年份在另一字段；只取日期，跨年时回退一年。 */
+function sinaTradeDate(traded: string, year: string, now: number): number {
+  const [month, day] = traded.trim().split(/\s+/u)
+  const parsed = Date.parse(`${month} ${day}, ${year} UTC`)
+  return parsed > now + 2 * 86_400_000
+    ? Date.parse(`${month} ${day}, ${Number(year) - 1} UTC`)
+    : parsed
+}
+
+/**
+ * Nasdaq 不可用时，沿用上一份快照的名单（代码、名称、行业），用新浪批量报价刷新价格。
+ * 任何一批失败都整体抛错，保留旧快照，不写入残缺数据。
+ */
+async function refreshUsRowsFromSina(env: Env): Promise<SpotQuote[]> {
+  const stored = await env.DB
+    .prepare('SELECT payload_json FROM market_home_boards WHERE market = ?')
+    .bind('us')
+    .first<{ payload_json: string }>()
+  const universe = stored ? (JSON.parse(stored.payload_json) as BoardSnapshot).rows : []
+  if (universe.length === 0) throw new Error('us universe is empty')
+
+  const batches: SpotQuote[][] = []
+  for (let index = 0; index < universe.length; index += US_QUOTE_BATCH_SIZE) {
+    batches.push(universe.slice(index, index + US_QUOTE_BATCH_SIZE))
+  }
+  const quotes = new Map<string, string[]>()
+  await Promise.all(batches.map(async (batch) => {
+    const response = await fetch(
+      `${US_QUOTE_URL}${batch.map((row) => sinaUsCode(row.symbol)).join(',')}`,
+      {
+        headers: {
+          referer: 'https://finance.sina.com.cn/',
+          'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0',
+        },
+        signal: AbortSignal.timeout(20_000),
+      },
+    )
+    if (!response.ok) throw new Error(`sina us quotes HTTP ${response.status}`)
+    const text = new TextDecoder('gb18030').decode(await response.arrayBuffer())
+    for (const match of text.matchAll(/hq_str_(gb_[^=]+)="([^"]*)"/gu)) {
+      const fields = (match[2] ?? '').split(',')
+      if (fields.length > 30 && numeric(fields[1]) > 0) quotes.set(match[1] ?? '', fields)
+    }
+  }))
+  if (quotes.size < universe.length / 2) {
+    throw new Error(`sina us quotes incomplete: ${quotes.size}/${universe.length}`)
+  }
+
+  const now = Date.now()
+  const tradeDates = new Map<string, number>()
+  let latest = 0
+  for (const [code, fields] of quotes) {
+    const date = sinaTradeDate(fields[25] ?? '', fields[29] ?? '', now)
+    if (!Number.isFinite(date)) continue
+    tradeDates.set(code, date)
+    latest = Math.max(latest, date)
+  }
+  return universe.map((row) => {
+    const code = sinaUsCode(row.symbol)
+    const fields = quotes.get(code)
+    const last = fields ? numeric(fields[1]) : row.last_price
+    const active = latest - (tradeDates.get(code) ?? 0) <= US_QUOTE_STALE_MS
+    if (!fields || !active) {
+      // 无报价或停牌：留在名单里，但不参与涨跌和成交额排行。
+      return { ...row, last_price: last, prev_close: last, change_amount: 0, change_pct: 0, amount: 0, volume: 0 }
+    }
+    const change = numeric(fields[4])
+    const volume = numeric(fields[10])
+    return {
+      ...row,
+      last_price: last,
+      prev_close: numeric(fields[26]) || last - change,
+      change_amount: change,
+      change_pct: numeric(fields[2]),
+      amount: numeric(fields[30]) || last * volume,
+      volume,
+    }
+  })
+}
+
+async function fetchUsRows(env: Env): Promise<SpotQuote[]> {
+  try {
+    const rows = await fetchNasdaqRows()
+    if (rows.length > 0) return rows
+    throw new Error('nasdaq returned no rows')
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'market_board.us_fallback',
+      error: error instanceof Error ? error.message : String(error),
+    }))
+    return refreshUsRowsFromSina(env)
+  }
 }
 
 async function fetchHkRows(): Promise<SpotQuote[]> {
@@ -256,7 +357,7 @@ export async function refreshMarketBoard(
 ): Promise<BoardSnapshot> {
   const source = market === 'cn'
     ? await fetchCnSnapshot()
-    : { rows: market === 'us' ? await fetchUsRows() : await fetchHkRows() }
+    : { rows: market === 'us' ? await fetchUsRows(env) : await fetchHkRows() }
   const rows = source.rows
   if (rows.length === 0) throw new Error(`${market} board refresh returned no data`)
   const quotedAt = Date.now()

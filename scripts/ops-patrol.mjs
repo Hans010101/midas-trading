@@ -82,7 +82,9 @@ for (const account of accounts) {
   note(healthy, `广场 ${account.account_key} 状态`, healthy ? '启用' : `enabled=${account.enabled} circuit_open=${account.circuit_open} failures=${account.failure_count}`)
   const count = row?.n ?? 0
   const lastAge = row ? minutesAgo(row.last) : null
-  note(count >= 10 && lastAge !== null && lastAge <= 120, `广场 ${account.account_key} 发帖`, `24h ${count} 条 / 上限 ${account.daily_limit}，最近一条 ${lastAge ?? '—'} 分钟前`)
+  // 每日上限低的号（如 10 条）偶尔漏一两条不算异常。
+  const minimum = Math.min(10, Math.ceil(account.daily_limit * 0.6))
+  note(count >= minimum && lastAge !== null && lastAge <= 120, `广场 ${account.account_key} 发帖`, `24h ${count} 条 / 上限 ${account.daily_limit}，最近一条 ${lastAge ?? '—'} 分钟前`)
 }
 
 // 4. 内容数据源

@@ -14,6 +14,7 @@ Worker 和 D1 中。
 | 加密全市场总览 | CoinGecko `/global` | CoinPaprika → CoinLore `/global` | 总市值、24h 成交额、BTC/ETH 市占率；Cloudflare 出口受限时逐级自动切换 |
 | 恐慌贪婪指数 | Alternative.me FGI | 失败时标记不可用 | 不再使用固定 0 占位 |
 | 美股 K 线 | Yahoo Finance query1 chart | Yahoo Finance query2 chart | 支持分钟、小时、日、周周期 |
+| 美股看板 | Nasdaq screener | 新浪批量报价（沿用上一份快照的名单与行业） | Nasdaq 自 2026-12-17 起返回 520；备用源不会发现新上市股票 |
 | A 股 K 线 | Yahoo Finance 沪深映射 | Yahoo Finance query2 | Worker 侧避免引入仅适合常驻 Python 的 AKShare |
 | 港股 K 线 | Yahoo Finance `.HK` 映射 | Yahoo Finance query2 | 统一五位港股代码 |
 | 三地市场首页 | Yahoo 报价采集 | D1 最近成功快照 | 每 10 分钟轮换刷新，单次失败不清空旧快照 |

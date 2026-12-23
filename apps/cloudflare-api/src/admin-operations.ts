@@ -809,7 +809,9 @@ async function createSocialDrafts(
     )
     .bind(
       accountKey,
-      Date.now() - SOCIAL_SYMBOL_COOLDOWN_MS,
+      Date.now() - (contentProfile === 'legacy_market'
+        ? SOCIAL_LEGACY_SYMBOL_COOLDOWN_MS
+        : SOCIAL_SYMBOL_COOLDOWN_MS),
       Date.now() - SOCIAL_CHART_FAILURE_COOLDOWN_MS,
       accountKey,
       Date.now() - SOCIAL_CROSS_ACCOUNT_COOLDOWN_MS,
@@ -861,13 +863,13 @@ async function createSocialDrafts(
   const draftCount = autoDrafted ? 1 : 2
   const legacyAngles = [
     '只讲 K 线结构：现价落在 24H 高低区间的什么位置，离高点、低点各有多远，说明了什么',
-    '只讲量价关系：成交额和涨跌幅是否匹配，放量还是缩量，资金态度如何',
+    '只讲量价关系：24H 成交额的大小与涨跌幅是否匹配，说明交投活跃还是清淡',
     '只讲波动与节奏：24H 振幅有多大，这种振幅下追涨和回踩各意味着什么',
     '只讲一个最值得关注的观察点，并说清楚什么情况会让这个判断失效',
   ]
   const legacyAngle = legacyAngles[Math.floor(Date.now() / 600_000) % legacyAngles.length]
   const structureRule = contentProfile === 'legacy_market'
-    ? `本条角度：${legacyAngle}。写成 2–3 段自然口语，120–220 字，首句直接点出标的和你的观察（最多 1 个 emoji）。不要使用“核心数据”“我的判断”“接下来盯两件事”这类固定小标题，不要套用其他帖子的句式。`
+    ? `本条角度：${legacyAngle}。写成 2–3 段自然口语，120–220 字，首句直接点出标的和你的观察（最多 1 个 emoji）。不要使用“核心数据”“我的判断”“接下来盯两件事”这类固定小标题，不要套用其他帖子的句式。输入只有当前 24H 快照，没有更早的数据：不得与昨天、前几天或之前对比，不得判断放量或缩量；全文观点前后一致，不得自相矛盾。`
     : '每条必须用“抓眼但不过度”的口语化首句开场（最多 1 个 emoji），然后依次写：核心数据、我的判断、接下来盯两件事。'
   let provider = 'rules-fallback'
   let model = 'market-scan-template-v1'
@@ -996,6 +998,8 @@ type ExternalEnv = Readonly<{
 const GITHUB_PUBLISH_ENDPOINT =
   'https://api.github.com/repos/Hans010101/midas-trading/actions/workflows/binance-square.yml/dispatches'
 const SOCIAL_SYMBOL_COOLDOWN_MS = 45 * 60_000
+// 点金 Midas 号每 90 分钟才发一条，冷却须远大于间隔，否则会连着发同一个币
+const SOCIAL_LEGACY_SYMBOL_COOLDOWN_MS = 12 * 60 * 60_000
 const SOCIAL_CROSS_ACCOUNT_COOLDOWN_MS = 3 * 60 * 60_000
 const SOCIAL_CHART_FAILURE_COOLDOWN_MS = 24 * 60 * 60_000
 
