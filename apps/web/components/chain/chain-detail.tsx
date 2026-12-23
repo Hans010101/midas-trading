@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 
 import { Change } from './change'
 import { openCompany } from './company-panel'
+import { Teardown } from './teardown'
 
 const STAGE_COLOR = { up: 'bg-midas-red', mid: 'bg-midas-red-deep', down: 'bg-[#6F0B19]' }
 
@@ -52,10 +53,18 @@ export function ChainDetail({ data }: { data: ChainDetailData }) {
   const { locale } = useRuntimeLocale()
   const english = locale === 'en'
   useRuntimeDocumentTitle({ locale, english: `${data.nameEn} Industry Chain`, chinese: `${data.name}产业链` })
-  // 站内跳转走 pushState，CSS :target 不会更新；useParams 在 hash 变化时返回新对象。
+  // 站内跨页跳转走 pushState，不更新 CSS :target，也常在环节渲染出来之前就滚动完了，所以自己记录并滚动。
   const params = useParams()
   const [hash, setHash] = useState('')
-  useEffect(() => setHash(window.location.hash), [params])
+  useEffect(() => {
+    const sync = () => setHash(window.location.hash)
+    sync()
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [params])
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [hash])
   const stages = STAGES.map((stage) => ({
     ...stage,
     segments: data.segments.flatMap((segment, index) => segment.stage === stage.id ? [{ segment, index }] : []),
@@ -86,6 +95,7 @@ export function ChainDetail({ data }: { data: ChainDetailData }) {
           ))}
         </ul>
       )}
+      <Teardown data={data} />
       <div className="mt-5 grid gap-6 lg:auto-cols-fr lg:grid-flow-col">
         {stages.map((stage, position) => (
           <section key={stage.id} className="relative min-w-0">

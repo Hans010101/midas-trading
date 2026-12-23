@@ -16,7 +16,7 @@ Worker 和 D1 中。
 | 美股 K 线 | Yahoo Finance query1 chart | Yahoo Finance query2 chart | 支持分钟、小时、日、周周期 |
 | 美股看板 | Nasdaq screener | 新浪批量报价（沿用上一份快照的名单与行业） | Nasdaq 自 2026-12-17 起返回 520；备用源不会发现新上市股票 |
 | 港股看板 | 新浪港股列表（成交额前 900 只） | D1 最近成功快照 | 开盘前成交额清零时沿用上一份快照 |
-| 产业链结构 | `scripts/import-industry-chains.mjs` 导入 D1 | `--activate <版本>` 切回旧版 | 研究数据不进仓库；涨跌取三地看板 |
+| 产业链结构 | `scripts/import-industry-chains.mjs` 导入 D1 | `--activate <版本>` 切回旧版 | 研究数据不进仓库；涨跌取三地看板；拆解图线稿在 `components/chain/teardown-art.tsx`，零件指向的环节在导入数据的 `teardowns` |
 | 产业链近 1 月/近 1 年 | Yahoo Finance spark（按公司批量） | D1 上一次结果 | 三地收盘后分批更新；产业值为链上 A 股简单平均，没有 A 股时取全部公司 |
 | A 股 K 线 | Yahoo Finance 沪深映射 | Yahoo Finance query2 | Worker 侧避免引入仅适合常驻 Python 的 AKShare |
 | 港股 K 线 | Yahoo Finance `.HK` 映射 | Yahoo Finance query2 | 统一五位港股代码 |

@@ -1,6 +1,6 @@
 /** 产业链页面的纯逻辑:热度着色、关联产业、链接与公司参数。 */
 
-import type { ChainMap, ChainMarket, ChainName, ChainSearchHit, ChainStage, ChainSummary } from '@midas/shared'
+import type { ChainCompanyDetail, ChainMap, ChainMarket, ChainName, ChainSearchHit, ChainStage, ChainSummary } from '@midas/shared'
 
 export type ChainLocale = 'en' | 'zh'
 export type HeatMode = 'today' | 'month' | 'year' | 'bottleneck'
@@ -63,6 +63,20 @@ export function parseCompanyParam(value: string | null): { market: ChainMarket; 
 
 export function segmentHref(key: string, index: number): string {
   return `/chain/${key}#segment-${index}`
+}
+
+type Position = ChainCompanyDetail['positions'][number]
+
+/** 同一产业的多个环节合成一组,保持原有顺序。 */
+export function positionsByChain(positions: Position[]): (ChainName & { key: string; positions: Position[] })[] {
+  const groups = new Map<string, ChainName & { key: string; positions: Position[] }>()
+  for (const position of positions) {
+    const { key, name, nameEn } = position
+    const group = groups.get(key) ?? { key, name, nameEn, positions: [] }
+    group.positions.push(position)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
 }
 
 export function searchHitHref(hit: ChainSearchHit): string {

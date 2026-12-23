@@ -104,6 +104,25 @@ it('serves chain and company details, and picks up new quotes and versions', asy
   await expect(get('/company/cn/999999')).rejects.toMatchObject({ status: 404 })
 })
 
+it('resolves teardown parts to segments, across chains, and accepts snapshots without them', async () => {
+  await storeSnapshot(1, snapshot)
+  expect((await get<ChainMap>('')).teardowns).toEqual([])
+  expect((await get<ChainDetail>('/car')).teardown).toEqual([])
+  await storeSnapshot(2, { ...snapshot, teardowns: { car: [
+    { part: 'frame', chain: 'ore', segment: '采选' },
+    { part: 'body', chain: 'car', segment: '总装' },
+    { part: 'gone', chain: 'car', segment: '已改名' },
+  ] } })
+  await storeBoard('cn', [['600001', '甲矿', 2], ['600002', '乙车', -1]])
+  await storeBoard('hk', [['01234', '丙港', 9]])
+  expect((await get<ChainMap>('')).teardowns).toEqual(['car'])
+  expect((await get<ChainDetail>('/car')).teardown).toEqual([
+    { part: 'frame', key: 'ore', name: '示例矿业', nameEn: 'Sample Ore', segment: '采选', index: 0, today: 0.5 },
+    { part: 'body', key: 'car', name: '示例整车', nameEn: 'Sample Car', segment: '总装', index: 1, today: -1 },
+  ])
+  expect((await get<ChainDetail>('/ore')).teardown).toEqual([])
+})
+
 it('searches companies, codes, chains and segments with exact matches first', async () => {
   await storeSnapshot(1, snapshot)
   const search = (query: string) => get<ChainSearchHit[]>(`/search?q=${encodeURIComponent(query)}`)

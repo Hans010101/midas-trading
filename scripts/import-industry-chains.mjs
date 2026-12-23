@@ -2,6 +2,7 @@
  * 导入产业链结构。研究数据不进公开仓库，由文件写入 D1。
  *
  *   node scripts/import-industry-chains.mjs <chains.json> [--remote]   导入新版本并启用
+ *   node scripts/import-industry-chains.mjs <chains.json> --check      只校验
  *   node scripts/import-industry-chains.mjs --activate <版本> [--remote]  切回已有版本
  *
  * 默认写本地 D1；--remote 才写生产库。校验不通过不写入，写入不完整不会启用。
@@ -42,6 +43,14 @@ export function validate(data) {
   for (const link of data.links) {
     if (!keys.has(link.from) || !keys.has(link.to)) errors.push(`关联 ${link.from} → ${link.to}: 产业不存在`)
   }
+  for (const [key, parts] of Object.entries(data.teardowns ?? {})) {
+    if (!keys.has(key)) errors.push(`拆解图 ${key}: 产业不存在`)
+    if (new Set(parts.map((item) => item.part)).size !== parts.length) errors.push(`拆解图 ${key}: 零件重复`)
+    for (const { part, chain, segment } of parts) {
+      const target = data.chains.find((item) => item.key === chain)
+      if (!target?.segments.some((item) => item.name === segment)) errors.push(`拆解图 ${key}/${part}: 环节 ${chain}/${segment} 不存在`)
+    }
+  }
   return errors
 }
 
@@ -72,7 +81,7 @@ function execute(args, remote) {
 if (process.argv[1] === import.meta.filename) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { remote: { type: 'boolean', default: false }, activate: { type: 'string' } },
+    options: { remote: { type: 'boolean', default: false }, activate: { type: 'string' }, check: { type: 'boolean', default: false } },
   })
   let sql
   let version
@@ -85,6 +94,10 @@ if (process.argv[1] === import.meta.filename) {
     const data = JSON.parse(readFileSync(positionals[0], 'utf8'))
     const errors = validate(data)
     if (errors.length) throw new Error(`校验未通过：\n${errors.join('\n')}`)
+    if (values.check) {
+      console.log(`校验通过（${data.chains.length} 个产业）`)
+      process.exit(0)
+    }
     version = Date.now()
     sql = importSql(data, version)
   }

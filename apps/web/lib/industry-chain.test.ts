@@ -2,7 +2,7 @@ import type { ChainSummary } from '@midas/shared'
 import { describe, expect, it } from 'vitest'
 
 import {
-  changeText, heatBackground, heatValue, linkedChains, parseCompanyParam, searchHitHref,
+  changeText, heatBackground, heatValue, linkedChains, parseCompanyParam, positionsByChain, searchHitHref,
 } from './industry-chain'
 
 const chain: ChainSummary = {
@@ -30,6 +30,13 @@ it('涨跌幅文案', () => {
 it('关联产业不分方向', () => {
   const links = [{ from: 'ore', to: 'car' }, { from: 'car', to: 'road' }, { from: 'ore', to: 'ship' }]
   expect([...linkedChains(links, 'car')]).toEqual(['ore', 'road'])
+})
+
+it('个股所在环节按产业合并，保持顺序', () => {
+  const at = (key: string, segment: string, index: number) => ({ key, name: key, nameEn: key, stage: 'up' as const, segment, index })
+  expect(positionsByChain([at('car', '钢材', 0), at('ship', '船板', 2), at('car', '总装', 5)])
+    .map((chain) => [chain.key, chain.positions.map((position) => position.index)])).toEqual([['car', [0, 5]], ['ship', [2]]])
+  expect(positionsByChain([])).toEqual([])
 })
 
 it('搜索结果链接与公司参数往返', () => {

@@ -15,6 +15,7 @@
 import { useSearchParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
+import { StockChains } from '@/components/chain/stock-chains'
 import { TopNav } from '@/components/layout/top-nav'
 import { AiDecisionCard } from '@/components/workbench/ai-decision-card'
 import { ConditionalOrdersList } from '@/components/trading/conditional-orders-list'
@@ -63,6 +64,7 @@ export function SpotDetail({ market, symbol: propSymbol, name: propName }: SpotD
         {/* 左主区:K 线 + 缠论 + 指标 */}
         <div className="flex-1 space-y-4">
           <SpotMainChart symbol={symbol} market={market} period={period} />
+          <StockChains symbol={symbol} market={market} />
         </div>
 
         {/* 右侧栏:AI 决策卡(复用工作台)+ 下单区

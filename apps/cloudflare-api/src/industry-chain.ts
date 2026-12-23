@@ -5,6 +5,7 @@ import type {
   ChainMap,
   ChainMarket,
   ChainName,
+  ChainPart,
   ChainReturns,
   ChainSearchHit,
   ChainStage,
@@ -31,6 +32,8 @@ export type ChainSnapshot = Readonly<{
   })[]
   companies: Record<string, string>
   links: { from: string; to: string; label: string }[]
+  /** 拆解图：产业 key → 零件指向的环节（按名称，导入时校验存在）。旧版快照没有这一项。 */
+  teardowns?: Record<string, { part: string; chain: string; segment: string }[]>
 }>
 
 type Company = ChainReturns & {
@@ -61,15 +64,18 @@ function average(values: (number | null)[]): number | null {
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null
 }
 
+/** 三地交易时段不同，涨跌只按 A 股平均；没有 A 股才用全部公司。 */
+function comparable(ids: string[], companies: Map<string, Company>) {
+  const members = [...new Set(ids)].flatMap((id) => companies.get(id) ?? [])
+  const mainland = members.filter((company) => company.market === 'cn')
+  return { members, basis: mainland.length ? mainland : members }
+}
+
 function summarize(
   chain: ChainSnapshot['chains'][number],
   companies: Map<string, Company>,
 ): ChainSummary {
-  const members = [...new Set(chain.segments.flatMap((segment) => segment.companies))]
-    .flatMap((id) => companies.get(id) ?? [])
-  // 三地交易时段不同，涨跌只按 A 股平均；没有 A 股的链才用全部公司。
-  const mainland = members.filter((company) => company.market === 'cn')
-  const basis = mainland.length ? mainland : members
+  const { members, basis } = comparable(chain.segments.flatMap((segment) => segment.companies), companies)
   return {
     key: chain.key,
     name: chain.name,
@@ -136,6 +142,7 @@ function chainMap({ snapshot, summaries }: Loaded): ChainMap {
     groups: snapshot.groups,
     chains: [...summaries.values()],
     links: snapshot.links.map(({ from, to }) => ({ from, to })),
+    teardowns: Object.keys(snapshot.teardowns ?? {}),
   }
 }
 
@@ -160,6 +167,17 @@ function chainDetail({ snapshot, companies, summaries }: Loaded, key: string): C
     related: snapshot.links.flatMap(({ from, to, label }) => {
       const other = summaries.get(from === key ? to : to === key ? from : '')
       return other ? [{ key: other.key, name: other.name, nameEn: other.nameEn, label }] : []
+    }),
+    teardown: (snapshot.teardowns?.[key] ?? []).flatMap(({ part, chain: target, segment: name }): ChainPart[] => {
+      const owner = snapshot.chains.find((item) => item.key === target)
+      const index = owner?.segments.findIndex((segment) => segment.name === name) ?? -1
+      const segment = owner?.segments[index]
+      if (!owner || !segment) return []
+      const { basis } = comparable(segment.companies, companies)
+      return [{
+        part, key: owner.key, name: owner.name, nameEn: owner.nameEn, segment: name, index,
+        today: average(basis.map((company) => company.today)),
+      }]
     }),
   }
 }

@@ -39,6 +39,8 @@ export interface ChainMap {
   groups: ChainName[]
   chains: ChainSummary[]
   links: { from: string; to: string }[]
+  /** 有拆解图的产业 key。 */
+  teardowns: string[]
 }
 export interface ChainCompany { market: ChainMarket; symbol: string; name: string; today: number | null }
 export interface ChainSegment {
@@ -48,11 +50,20 @@ export interface ChainSegment {
   concentration: string | null
   companies: ChainCompany[]
 }
+/** 拆解图上的一个零件对应的环节;零件的位置和名称在前端图里。 */
+export interface ChainPart extends ChainName {
+  part: string
+  key: string
+  segment: string
+  index: number
+  today: number | null
+}
 export interface ChainDetail extends ChainSummary {
   groupName: ChainName
   outlook: string | null
   segments: ChainSegment[]
   related: (ChainName & { key: string; label: string })[]
+  teardown: ChainPart[]
 }
 export interface ChainCompanyDetail extends ChainReturns {
   market: ChainMarket

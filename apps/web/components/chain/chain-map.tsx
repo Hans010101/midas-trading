@@ -44,6 +44,16 @@ export function ChainMap({ data }: { data: ChainMapData | null }) {
           ))}
         </div>
       </div>
+      {data && data.teardowns.length > 0 && (
+        <nav aria-label={english ? 'Product teardowns' : '拆解图'} className="mb-4 flex flex-wrap items-center gap-2">
+          <span className="font-serif text-[17px] font-bold">{english ? 'Teardowns' : '拆解图'}</span>
+          {data.chains.filter((chain) => data.teardowns.includes(chain.key)).map((chain) => (
+            <Link key={chain.key} href={`/chain/${chain.key}#teardown`} prefetch={false} className="flex min-h-9 items-center rounded-full border border-border px-3.5 py-1 text-sm hover:border-midas-red">
+              {nameOf(chain, locale)}
+            </Link>
+          ))}
+        </nav>
+      )}
       {!data ? <ChainUnavailable /> : (
         <div
           className="grid grid-cols-2 items-start gap-3 md:grid-cols-3 xl:grid-cols-6"
