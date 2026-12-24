@@ -11,6 +11,7 @@ import type {
   ChainStage,
   ChainSummary,
 } from '../../../packages/shared/src'
+import { fetchDailyCloses, isUnadjusted } from './daily-closes'
 import { HttpError, jsonResponse } from './http'
 import { fillLatestClose, yahooSymbol, type YahooSession } from './market'
 import type { BoardSnapshot } from './market-home'
@@ -56,7 +57,6 @@ const RETURNS_BATCH = 20
 const RETURNS_PER_RUN = 100
 const RETURNS_KEEP = 7 * DAY
 const SEARCH_LIMIT = 30
-const MAX_DAILY_RATIO = 3
 
 let cached: Loaded | null = null
 
@@ -281,17 +281,15 @@ export function changeSince(timestamps: number[], closes: (number | null)[], day
   const window = bars.slice(bars.filter((bar) => bar.time <= target).length - 1)
   const base = window[0]
   if (!base || base.time > target || base.time < target - 15 * DAY) return null
-  const jumped = window.some((bar, index) => {
-    const ratio = bar.close / (window[index - 1]?.close ?? bar.close)
-    return ratio >= MAX_DAILY_RATIO || ratio <= 1 / MAX_DAILY_RATIO
-  })
+  const jumped = window.some((bar, index) => isUnadjusted(window[index - 1]?.close ?? bar.close, bar.close))
   return jumped ? null : (last.close / base.close - 1) * 100
 }
 
 /**
  * 每次更新最久未更新的一批公司，避免集中请求行情源。已有数据的只在北京时间
  * 05:00–08:00（三地均已收盘）更新；新导入、从未取过的公司随时补取。
- * 行情源偶尔会漏掉个别公司：保留原值，下一轮再取；连续缺失超过 RETURNS_KEEP 才清空。
+ * 批量接口算不出的（漏掉、历史不全、拆合股未还原、不收录北交所）再逐只取一次日线。
+ * 仍然取不到时：保留原值，下一轮再取；连续缺失超过 RETURNS_KEEP 才清空。
  */
 export async function refreshChainReturns(env: Env, now: number): Promise<void> {
   const quiet = new Date(now).getUTCHours() >= 21
@@ -322,20 +320,34 @@ export async function refreshChainReturns(env: Env, now: number): Promise<void> 
       const payload = await response.json<{ spark?: { result?: SparkSeries[] } }>()
       const series = new Map((payload.spark?.result ?? []).map((item) => [item.symbol, item.response?.[0]]))
       if (series.size === 0) throw new Error('empty response')
-      await env.DB.batch([...batch].map(([symbol, id]) => {
+      const updates = await Promise.all([...batch].map(async ([symbol, id]) => {
         const item = series.get(symbol)
         const times = item?.timestamp ?? []
         const closes = fillLatestClose(times, item?.indicators?.quote?.[0]?.close ?? [], item?.meta)
-        if (!closes.some(Boolean)) {
+        let complete = closes.some(Boolean)
+        let month = changeSince(times, closes, 30)
+        let year = changeSince(times, closes, 365)
+        if (month === null || year === null) {
+          const daily = await fetchDailyCloses(id.slice(2), id.slice(0, 2)).catch(() => null)
+          complete = daily?.closes.some(Boolean) ?? false
+          if (daily) {
+            month ??= changeSince(daily.times, daily.closes, 30)
+            year ??= changeSince(daily.times, daily.closes, 365)
+          }
+        }
+        return { id, complete, month, year }
+      }))
+      await env.DB.batch(updates.map(({ id, complete, month, year }) => {
+        if (!complete) {
           return env.DB
             .prepare(
               `INSERT INTO industry_chain_returns (company_id, month_pct, year_pct, updated_at)
-               VALUES (?, NULL, NULL, ?)
+               VALUES (?, ?, ?, ?)
                ON CONFLICT (company_id) DO UPDATE SET
-                 month_pct = NULL, year_pct = NULL, updated_at = excluded.updated_at
+                 month_pct = excluded.month_pct, year_pct = excluded.year_pct, updated_at = excluded.updated_at
                WHERE (month_pct IS NULL AND year_pct IS NULL) OR updated_at < ?`,
             )
-            .bind(id, now, now - RETURNS_KEEP)
+            .bind(id, month, year, now, now - RETURNS_KEEP)
         }
         return env.DB
           .prepare(
@@ -344,7 +356,7 @@ export async function refreshChainReturns(env: Env, now: number): Promise<void> 
              ON CONFLICT (company_id) DO UPDATE SET
                month_pct = excluded.month_pct, year_pct = excluded.year_pct, updated_at = excluded.updated_at`,
           )
-          .bind(id, changeSince(times, closes, 30), changeSince(times, closes, 365), now)
+          .bind(id, month, year, now)
       }))
     } catch (error) {
       failed += 1

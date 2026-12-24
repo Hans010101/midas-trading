@@ -157,7 +157,7 @@ it('fills new companies at once, then refreshes only after every market has clos
   const requested: string[][] = []
   let down = false
   vi.stubGlobal('fetch', vi.fn(async (input: URL) => {
-    if (down) return new Response('', { status: 429 })
+    if (down || !input.pathname?.endsWith('/spark')) return new Response('', { status: 429 })
     const symbols = input.searchParams.get('symbols')!.split(',')
     requested.push(symbols)
     const times = [QUIET - 366 * DAY, QUIET - 31 * DAY, QUIET].map((time) => time / 1_000)
@@ -184,6 +184,7 @@ it('keeps stored returns when the source skips a company, and drops them after a
   const requested: string[] = []
   let skipped = false
   vi.stubGlobal('fetch', vi.fn(async (input: URL) => {
+    if (!input.pathname.endsWith('/spark')) return new Response('', { status: 429 })
     requested.push(input.searchParams.get('symbols')!)
     return Response.json({ spark: { result: [
       { symbol: 'OTHER', response: [{}] },
@@ -203,6 +204,30 @@ it('keeps stored returns when the source skips a company, and drops them after a
   expect(requested.at(-1)).toBe('1ORE')
   await refreshChainReturns(env, QUIET + 8 * DAY)
   expect(await ore()).toMatchObject({ month: null, year: null })
+})
+
+it('fills what the batch source lacks from single-stock history, and keeps stored values when that fails', async () => {
+  await storeSnapshot(1, { ...snapshot, companies: { cn920185: '戊北', us1ORE: '丁美' } })
+  let backup = true
+  const day = (time: number) => new Date(time).toISOString().slice(0, 10)
+  vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+    const url = String(input)
+    if (url.includes('/spark')) return Response.json({ spark: { result: [{ symbol: '1ORE', response: [{
+      timestamp: [QUIET - 366 * DAY, QUIET - 31 * DAY, QUIET].map((time) => time / 1_000),
+      indicators: { quote: [{ close: [200, 80, 100] }] },
+    }] }] } })
+    if (!backup) return new Response('', { status: 503 })
+    if (url.endsWith('/qfq.js')) return new Response('{"d":"1900-01-01", "f":"1.0"}')
+    return Response.json([[366, '50'], [31, '80'], [0, '100']]
+      .map(([ago, close]) => ({ day: day(QUIET - Number(ago) * DAY), close })))
+  }))
+  const north = () => get<ChainCompanyDetail>('/company/cn/920185')
+  await refreshChainReturns(env, QUIET)
+  expect(await north()).toMatchObject({ month: 25, year: 100 })
+  expect(await get<ChainCompanyDetail>('/company/us/1ORE')).toMatchObject({ month: 25, year: -50 })
+  backup = false
+  await refreshChainReturns(env, QUIET + DAY)
+  expect(await north()).toMatchObject({ month: 25, year: 100 })
 })
 
 it('measures returns to the latest session when its close is still missing', async () => {
