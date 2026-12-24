@@ -218,29 +218,30 @@ function detailUrl(env: Env, market: Market, symbol: string): string {
   return url.toString()
 }
 
-async function quote(market: Market, symbol: string) {
+/** 加密货币全天交易，取最近 24 小时；股票取最近一个交易日，涨跌对比前一日收盘。 */
+export async function quote(market: Market, symbol: string) {
   const normalized = normalizeSymbol(symbol, market)
-  const result = await fetchMarketKlines({
+  const crypto = market === 'crypto'
+  const { items, source } = await fetchMarketKlines({
     symbol: normalized,
     market,
-    period: '5m',
-    instrument: market === 'crypto' ? 'perp' : 'spot',
-    limit: 289,
+    period: crypto ? '5m' : '1d',
+    instrument: crypto ? 'perp' : 'spot',
+    limit: crypto ? 289 : 2,
   })
-  const last = result.items.at(-1)
-  const prior = result.items.at(-2)
-  const dayStart = result.items.at(Math.max(0, result.items.length - 288))
+  const last = items.at(-1)
   if (!last) throw new Error('行情暂不可用')
-  const change = dayStart?.close ? ((last.close - dayStart.close) / dayStart.close) * 100 : null
+  const range = crypto ? items.slice(-288) : [last]
+  const base = crypto ? range[0] : items.at(-2)
   return {
     market,
     symbol: normalized,
+    span: crypto ? '24H' : '日',
     price: last.close,
-    change,
-    move: prior?.close ? ((last.close - prior.close) / prior.close) * 100 : null,
-    high: Math.max(...result.items.slice(-288).map((item) => item.high)),
-    low: Math.min(...result.items.slice(-288).map((item) => item.low)),
-    source: result.source,
+    change: base?.close ? ((last.close - base.close) / base.close) * 100 : null,
+    high: Math.max(...range.map((item) => item.high)),
+    low: Math.min(...range.map((item) => item.low)),
+    source,
   }
 }
 
@@ -255,11 +256,12 @@ async function showQuote(
   symbol: string,
 ): Promise<void> {
   const item = await quote(market, symbol)
+  const digits = market === 'crypto' ? 8 : 4
   const change = item.change === null ? '—' : `${item.change >= 0 ? '+' : ''}${item.change.toFixed(2)}%`
   await telegramSend(
     env,
     chatId,
-    `${MARKETS[market]} · ${item.symbol}\n最新价 ${number(item.price, 8)}\n24H涨跌 ${change}\n24H高/低 ${number(item.high, 8)} / ${number(item.low, 8)}\n数据源 ${item.source}`,
+    `${MARKETS[market]} · ${item.symbol}\n最新价 ${number(item.price, digits)}\n${item.span}涨跌 ${change}\n${item.span}高/低 ${number(item.high, digits)} / ${number(item.low, digits)}\n数据源 ${item.source}`,
     {
       inline_keyboard: [
         [{ text: '📈 K线图', callback_data: `qk:${market}:${item.symbol}` }, { text: '🔄 刷新', callback_data: `qr:${market}:${item.symbol}` }],
@@ -314,7 +316,7 @@ async function showWatchlist(env: Env, chatId: string, userId: string): Promise<
     try {
       const item = await quote(row.market, row.symbol)
       const change = item.change === null ? '—' : `${item.change >= 0 ? '+' : ''}${item.change.toFixed(2)}%`
-      return `${row.symbol}  ${number(item.price, 6)}  ${change}`
+      return `${row.symbol}  ${number(item.price, row.market === 'crypto' ? 6 : 4)}  ${change}`
     } catch { return `${row.symbol}  行情暂不可用` }
   }))
   await telegramSend(env, chatId, `⭐ 我的自选\n${items.join('\n')}`, {
