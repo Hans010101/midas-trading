@@ -250,6 +250,12 @@ function validOhlc(
   )
 }
 
+/** 雅虎给深市个股的午休时段（11:30–13:00）补了零成交的横线；11:30 有成交的那根是真实行情。 */
+function isLunchFiller(item: Kline): boolean {
+  const minute = Math.floor(Date.parse(item.ts) / 60_000) % 1_440 + 8 * 60
+  return item.volume === 0 && item.high === item.low && minute >= 11 * 60 + 30 && minute < 13 * 60
+}
+
 async function fetchYahooKlinesFromHost(
   symbol: string,
   market: string,
@@ -300,7 +306,7 @@ async function fetchYahooKlinesFromHost(
   const closes = period === '1d'
     ? fillLatestClose(timestamps, quote?.close ?? [], chart?.meta)
     : quote?.close
-  const items = timestamps.flatMap((timestamp, index) => {
+  const bars = timestamps.flatMap((timestamp, index) => {
     const open = quote?.open?.[index]
     const high = quote?.high?.[index]
     const low = quote?.low?.[index]
@@ -320,6 +326,7 @@ async function fetchYahooKlinesFromHost(
       amount: null,
     }]
   })
+  const items = market === 'cn' ? bars.filter((item) => !isLunchFiller(item)) : bars
   if (items.length === 0) throw new HttpError(404, '标的暂无有效行情')
   if (period === '1w') return mergeCurrentWeek(items, chart?.meta).slice(-limit)
   return (period === '4h'
@@ -408,7 +415,7 @@ const eastmoneyPeriods = {
 
 /**
  * 换过代码的 A 股，雅虎会用同一个价格填满旧日期（四价相同且零成交）。
- * 最后一根可能刚开始、还没有成交，不参与判断。只看日线、周线：深市分钟线在午休时段本来就有这种横线。
+ * 最后一根可能刚开始、还没有成交，不参与判断。只看日线、周线，分钟线由 isLunchFiller 处理。
  */
 function hasFilledBars(items: readonly Kline[]): boolean {
   const past = items.slice(0, -1)

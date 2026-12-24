@@ -257,6 +257,23 @@ describe('multi-source market klines', () => {
     })
   })
 
+  it('drops the flat bars Yahoo adds during the A-share lunch break', async () => {
+    const at = (time: string) => Date.parse(`2026-12-23T${time}:00+08:00`) / 1_000
+    // 11:15 起依次：正常、11:30 有成交、两根午休横线、13:00 开盘、盘中零成交横线（真实停滞）
+    const times = ['11:15', '11:30', '11:45', '12:45', '13:00', '13:15'].map(at)
+    const flat = [10, 11, 11, 11, 12, 12]
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ chart: { result: [{ timestamp: times,
+      indicators: { quote: [{ open: flat, high: flat, low: flat, close: flat, volume: [5, 5, 0, 0, 5, 0] }] } }] } })))
+    const count = async (market: string, symbol: string) => {
+      const response = await handleMarketRoute(new Request(
+        `https://api.example.test/api/v1/market/kline?symbol=${symbol}&market=${market}&period=15m&limit=10`,
+      ), {} as Env, 'market-lunch')
+      return ((await response!.json()) as { items: { ts: string }[] }).items.map((item) => Date.parse(item.ts) / 1_000)
+    }
+    expect(await count('cn', '300750')).toEqual([times[0], times[1], times[4], times[5]])
+    expect(await count('hk', '00700')).toEqual(times)
+  })
+
   it('completes the latest daily bar after the close, only from the same session', async () => {
     const at = (value: string) => Date.parse(value) / 1_000
     let quotedAt = at('2026-12-22T16:00:00-05:00')
