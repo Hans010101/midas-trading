@@ -1,4 +1,5 @@
 import { HttpError, jsonResponse } from './http'
+import { fetchSinaBars, type SinaBar } from './sina-kline'
 
 const MARKETS = new Set(['cn', 'us', 'hk', 'crypto'])
 const PERIODS = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w'])
@@ -113,6 +114,50 @@ export function mergeCurrentWeek(items: Kline[], session: YahooSession | undefin
     // 周一只有一个交易日，两根若同时出现就是同一天，不能相加
     volume: day(week) === day(last) ? Math.max(week.volume, last.volume) : week.volume + last.volume,
   }]
+}
+
+/** 新浪分钟线的分钟数；4 小时由小时线合成，日线、周线由日线合成，没有 1 分钟线。 */
+const sinaMinutes: Readonly<Record<string, number>> = { '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 60 }
+const SINA_MAX_BARS = 1_500
+
+function combineBars(bars: readonly SinaBar[], start: string): Kline {
+  return {
+    ts: new Date(start).toISOString(),
+    open: bars[0]?.open ?? 0,
+    high: Math.max(...bars.map((bar) => bar.high)),
+    low: Math.min(...bars.map((bar) => bar.low)),
+    close: bars.at(-1)?.close ?? 0,
+    volume: bars.reduce((total, bar) => total + bar.volume, 0),
+    amount: null,
+  }
+}
+
+/** A 股备用行情：雅虎不收录北交所，换过代码的历史也不对。时间口径与雅虎一致：分钟线取开始时间，日线取开盘，周线取周一零点。 */
+async function fetchSinaKlines(symbol: string, period: string, limit: number): Promise<Kline[]> {
+  const minutes = sinaMinutes[period]
+  if (minutes) {
+    const count = Math.min(period === '4h' ? limit * 4 : limit, SINA_MAX_BARS)
+    const [bars = []] = await fetchSinaBars(symbol, [minutes, count])
+    const items = bars.map((bar) => {
+      const end = Date.parse(`${bar.day.replace(' ', 'T')}+08:00`)
+      return combineBars([bar], new Date(end - minutes * 60_000).toISOString())
+    })
+    return (period === '4h' ? aggregateBars(items, 4, 'Asia/Shanghai') : items).slice(-limit)
+  }
+  if (period !== '1d' && period !== '1w') throw new HttpError(404, '该股票暂无 1 分钟行情')
+  // 新浪日线收盘后才有当天，盘中用 5 分钟线拼出今天这根。
+  const count = Math.min(period === '1w' ? limit * 5 + 5 : limit, SINA_MAX_BARS)
+  const [daily = [], recent = []] = await fetchSinaBars(symbol, [240, count], [5, 48])
+  const latest = daily.at(-1)?.day ?? ''
+  const groups = new Map<string, SinaBar[]>()
+  for (const bar of [...daily, ...recent.filter((item) => item.day.slice(0, 10) > latest)]) {
+    const day = bar.day.slice(0, 10)
+    const noon = new Date(`${day}T12:00:00Z`)
+    const monday = new Date(noon.getTime() - ((noon.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10)
+    const key = period === '1w' ? `${monday}T00:00:00+08:00` : `${day}T09:30:00+08:00`
+    groups.set(key, [...(groups.get(key) ?? []), bar])
+  }
+  return [...groups].map(([start, bars]) => combineBars(bars, start)).slice(-limit)
 }
 
 function yahooPeriod(period: string): { interval: string; range: string } {
@@ -361,24 +406,37 @@ const eastmoneyPeriods = {
   '1w': '102',
 } as const
 
-async function fetchYahooKlines(
+/**
+ * 换过代码的 A 股，雅虎会用同一个价格填满旧日期（四价相同且零成交）。
+ * 最后一根可能刚开始、还没有成交，不参与判断。只看日线、周线：深市分钟线在午休时段本来就有这种横线。
+ */
+function hasFilledBars(items: readonly Kline[]): boolean {
+  const past = items.slice(0, -1)
+  const filled = past.filter((item) => item.volume === 0 && item.high === item.low)
+  return filled.length > past.length / 10
+}
+
+async function fetchStockKlines(
   symbol: string,
   market: string,
   period: string,
   limit: number,
 ): Promise<KlineFetchResult> {
+  if (market === 'cn' && symbol.startsWith('92')) {
+    const load = () => fetchSinaKlines(symbol, period, limit)
+    const items = await load().catch((error) => {
+      if (error instanceof HttpError && error.status === 404) throw error
+      return load()
+    })
+    return { items, source: 'Sina public market data', fallback_used: false }
+  }
   try {
-    return {
-      items: await fetchYahooKlinesFromHost(
-        symbol,
-        market,
-        period,
-        limit,
-        'query1.finance.yahoo.com',
-      ),
-      source: 'Yahoo Finance query1',
-      fallback_used: false,
+    const items = await fetchYahooKlinesFromHost(symbol, market, period, limit, 'query1.finance.yahoo.com')
+    if (market === 'cn' && (period === '1d' || period === '1w') && hasFilledBars(items)) {
+      const replaced = await fetchSinaKlines(symbol, period, limit).catch(() => [])
+      if (replaced.length > 0) return { items: replaced, source: 'Sina public market data', fallback_used: true }
     }
+    return { items, source: 'Yahoo Finance query1', fallback_used: false }
   } catch (primaryError) {
     if (market === 'cn' || market === 'hk') {
       try {
@@ -835,7 +893,7 @@ export async function fetchMarketKlines(input: Readonly<{
         input.instrument,
         input.limit,
       )
-    : fetchYahooKlines(
+    : fetchStockKlines(
         input.symbol,
         input.market,
         input.period,
@@ -1015,7 +1073,7 @@ async function dataSourceHealth(
       ['hk', '00700'],
     ] as const).map(async ([market, symbol]) => {
       try {
-        const result = await fetchYahooKlines(symbol, market, '1d', 1)
+        const result = await fetchStockKlines(symbol, market, '1d', 1)
         return [market, {
           ok: result.items.length > 0,
           source: result.source,

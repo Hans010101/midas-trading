@@ -179,6 +179,84 @@ describe('multi-source market klines', () => {
     expect(upstream).toHaveBeenCalledTimes(2)
   })
 
+  describe('Beijing-listed stocks', () => {
+    const bar = (day: string, open: number, high: number, low: number, close: number, volume = 100) => ({
+      day, open: String(open), high: String(high), low: String(low), close: String(close), volume: String(volume),
+    })
+    // 12-23 是周三；12-24 尚未收盘，只有分钟线
+    const series: Record<string, unknown[]> = {
+      240: [bar('2026-12-18', 40, 44, 38, 42), bar('2026-12-21', 20, 22, 19, 21), bar('2026-12-23', 21, 24, 20, 23)],
+      5: [bar('2026-12-23 15:00:00', 23, 23, 23, 23), bar('2026-12-24 09:35:00', 23, 25, 22, 24), bar('2026-12-24 09:40:00', 24, 26, 24, 25)],
+      60: [bar('2026-12-24 10:30:00', 23, 26, 22, 25), bar('2026-12-24 14:00:00', 25, 27, 25, 26)],
+    }
+    const load = async (period: string, symbol = '920185') => {
+      const response = await handleMarketRoute(
+        new Request(`https://api.example.test/api/v1/market/kline?symbol=${symbol}&market=cn&period=${period}&limit=10`),
+        {} as Env, 'market-bj',
+      )
+      return await response!.json() as { source: string; items: Record<string, unknown>[] }
+    }
+    const stub = (rows = series) => {
+      const upstream = vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input))
+        if (!url.hostname.includes('sina')) return new Response('', { status: 404 })
+        return url.pathname.endsWith('/qfq.js')
+          ? new Response('var x={"data":[{"d":"2026-12-21", "f":"1.0"},{"d":"1900-01-01", "f":"2.0"}]}')
+          : Response.json(rows[url.searchParams.get('scale') ?? ''] ?? null)
+      })
+      vi.stubGlobal('fetch', upstream)
+      return upstream
+    }
+
+    it('serves adjusted daily bars and builds the current day from minutes', async () => {
+      const upstream = stub()
+      const { source, items } = await load('1d')
+      expect(source).toBe('Sina public market data')
+      expect(items).toHaveLength(4)
+      expect(items[0]).toMatchObject({ ts: '2026-12-18T01:30:00.000Z', open: 20, high: 22, low: 19, close: 21 })
+      expect(items[3]).toMatchObject({ ts: '2026-12-24T01:30:00.000Z', open: 23, high: 26, low: 22, close: 25, volume: 200 })
+      expect(upstream.mock.calls.some(([url]) => String(url).includes('yahoo'))).toBe(false)
+    })
+
+    it('groups weekly bars by Monday and stamps minute bars with their start', async () => {
+      stub()
+      expect((await load('1w')).items).toMatchObject([
+        { ts: '2026-12-13T16:00:00.000Z', close: 21 },
+        { ts: '2026-12-20T16:00:00.000Z', open: 20, high: 26, low: 19, close: 25, volume: 400 },
+      ])
+      expect((await load('1h')).items.map((item) => item.ts))
+        .toEqual(['2026-12-24T01:30:00.000Z', '2026-12-24T05:00:00.000Z'])
+      expect((await load('4h')).items).toMatchObject([{ ts: '2026-12-24T01:30:00.000Z', open: 23, high: 27, low: 22, close: 26 }])
+    })
+
+    it('replaces the flat bars Yahoo fills in for a re-coded A share', async () => {
+      const upstream = stub()
+      const sina = upstream.getMockImplementation()!
+      let volume = 0
+      let sinaDown = false
+      upstream.mockImplementation(async (input) => {
+        if (!String(input).includes('yahoo')) return sinaDown ? new Response('') : sina(input)
+        const flat = [72, 72, 53]
+        return Response.json({ chart: { result: [{ timestamp: [1, 2, 3].map((day) => day * 86_400),
+          indicators: { quote: [{ open: flat, high: flat, low: flat, close: flat, volume: [volume, volume, 9] }] } }] } })
+      })
+      expect(await load('1d', '302132')).toMatchObject({ source: 'Sina public market data', fallback_used: true })
+      expect(await load('15m', '302132')).toMatchObject({ source: 'Yahoo Finance query1' })
+      sinaDown = true
+      expect(await load('1d', '302132')).toMatchObject({ source: 'Yahoo Finance query1' })
+      // 有成交的一字板是真实行情
+      sinaDown = false
+      volume = 5
+      expect(await load('1d', '302132')).toMatchObject({ source: 'Yahoo Finance query1' })
+    })
+
+    it('reports unknown codes and the missing one-minute period', async () => {
+      stub({})
+      await expect(load('1d')).rejects.toMatchObject({ status: 404 })
+      await expect(load('1m')).rejects.toMatchObject({ status: 404 })
+    })
+  })
+
   it('completes the latest daily bar after the close, only from the same session', async () => {
     const at = (value: string) => Date.parse(value) / 1_000
     let quotedAt = at('2026-12-22T16:00:00-05:00')

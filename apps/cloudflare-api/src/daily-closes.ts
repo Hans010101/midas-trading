@@ -1,21 +1,11 @@
 import { fillLatestClose, yahooSymbol, type YahooSession } from './market'
+import { fetchSinaBars } from './sina-kline'
 
 export type DailyCloses = Readonly<{ times: number[]; closes: (number | null)[] }>
 type Split = { date: number; numerator: number; denominator: number }
 
 /** 单日涨跌达到 3 倍视为行情源没有还原拆合股。 */
 export const MAX_DAILY_RATIO = 3
-
-const HEADERS = { accept: '*/*', 'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0' }
-const SINA_KLINE_URL =
-  'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData'
-const SINA_FACTOR_URL = 'https://finance.sina.com.cn/realstock/company'
-
-async function request(url: URL | string): Promise<Response> {
-  const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15_000) })
-  if (!response.ok) throw new Error(`daily closes HTTP ${response.status}`)
-  return response
-}
 
 export function isUnadjusted(before: number, after: number): boolean {
   return after / before >= MAX_DAILY_RATIO || after / before <= 1 / MAX_DAILY_RATIO
@@ -44,7 +34,12 @@ async function fetchYahooCloses(symbol: string, market: string): Promise<DailyCl
     `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol, market))}`,
   )
   url.search = new URLSearchParams({ range: '2y', interval: '1d', events: 'split' }).toString()
-  const payload = await (await request(url)).json<{
+  const response = await fetch(url, {
+    headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) throw new Error(`daily closes HTTP ${response.status}`)
+  const payload = await response.json<{
     chart?: {
       result?: {
         meta?: YahooSession
@@ -63,29 +58,16 @@ async function fetchYahooCloses(symbol: string, market: string): Promise<DailyCl
   return restoreSplits({ times, closes }, Object.values(result?.events?.splits ?? {}))
 }
 
-/** 雅虎不收录北交所，换过代码的 A 股历史也不全；新浪日线不复权，另取前复权因子折算。 */
+/** 雅虎不收录北交所，换过代码的 A 股历史也不全，A 股改用新浪。 */
 async function fetchSinaCloses(symbol: string): Promise<DailyCloses> {
-  const code = `${symbol.startsWith('6') ? 'sh' : symbol.startsWith('92') ? 'bj' : 'sz'}${symbol}`
-  const url = new URL(SINA_KLINE_URL)
-  url.search = new URLSearchParams({ symbol: code, scale: '240', ma: 'no', datalen: '420' }).toString()
-  const [bars, factorText] = await Promise.all([
-    request(url).then((response) => response.json<{ day: string; close: string }[] | null>()),
-    request(`${SINA_FACTOR_URL}/${code}/qfq.js`).then((response) => response.text()),
-  ])
-  // 由近到远排列：每个因子适用于该日及以后，直到上一条的日期。
-  const factors = [...factorText.matchAll(/"d":\s*"([\d-]{10})",\s*"f":\s*"([\d.]+)"/gu)]
-    .map((match) => ({ date: match[1] ?? '', value: Number(match[2]) }))
-  if (!bars?.length || factors.length === 0) throw new Error('daily closes empty')
+  const [bars = []] = await fetchSinaBars(symbol, [240, 420])
   return {
     times: bars.map((bar) => Date.parse(`${bar.day}T15:00:00+08:00`) / 1_000),
-    closes: bars.map((bar) => {
-      const factor = factors.find((item) => item.date <= bar.day)?.value ?? factors.at(-1)?.value ?? 1
-      return Number(bar.close) / factor || null
-    }),
+    closes: bars.map((bar) => bar.close || null),
   }
 }
 
-/** 单只股票近两年的日收盘价，已还原拆合股。请求较密时行情源偶尔返回空内容，重试一次。 */
+/** 单只股票近两年的日收盘价，已还原拆合股。 */
 export function fetchDailyCloses(symbol: string, market: string): Promise<DailyCloses> {
   const load = () => market === 'cn' ? fetchSinaCloses(symbol) : fetchYahooCloses(symbol, market)
   return load().catch(load)
