@@ -79,4 +79,73 @@ describe('market home full-universe sources', () => {
     await expect(refreshMarketBoard(env, 'us')).rejects.toThrow('incomplete')
     expect(run).not.toHaveBeenCalled()
   })
+
+  const hkRows = [{
+    symbol: '00700', name: '腾讯控股', lasttrade: '360', prevclose: '350', pricechange: '10',
+    changepercent: '2.857', volume: '100', amount: '36000',
+  }]
+  const gbk = (bytes: string) => Uint8Array.from(bytes, (char) => char.charCodeAt(0))
+  const hkEnv = (ids: string[]) => {
+    const run = vi.fn(async () => ({ success: true }))
+    const all = vi.fn(async () => ({ results: ids.map((id) => ({ id })) }))
+    return { run, env: { DB: { prepare: vi.fn(() => ({ all, bind: vi.fn(() => ({ run })) })) } } as unknown as Env }
+  }
+  const hkFetch = (quotes: () => Response) => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+      const url = new URL(String(input))
+      if (url.hostname === 'hq.sinajs.cn') {
+        urls.push(url.href)
+        return quotes()
+      }
+      return Response.json(url.searchParams.get('page') === '1' ? hkRows : [])
+    }))
+    return urls
+  }
+
+  it('adds quotes for chain companies outside the most traded Hong Kong stocks', async () => {
+    const urls = hkFetch(() => new Response(gbk([
+      // 新浪返回 GBK，名称里的「－Ｗ」是全角。
+      'var hq_str_rt_hk09991="BAOZUN-W,Baozun\xa3\xad\xa3\xd7,8.5,8.600,8.7,8.0,8.170,-0.430,-5.000,8.16,8.17,81700,10000,0,0,9.84,5.62,2026/12/24,10:15:00";',
+      'var hq_str_rt_hk03331="";',
+    ].join('\n'))))
+    const { env, run } = hkEnv(['hk00700', 'hk09991', 'hk03331'])
+
+    const { rows } = await refreshMarketBoard(env, 'hk')
+
+    expect(urls).toEqual(['https://hq.sinajs.cn/list=rt_hk09991,rt_hk03331'])
+    expect(rows.map((row) => row.symbol)).toEqual(['00700', '09991'])
+    expect(rows[1]).toMatchObject({
+      name: 'Baozun-W', last_price: 8.17, prev_close: 8.6, change_amount: -0.43,
+      change_pct: -5, amount: 81_700, volume: 10_000,
+    })
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('still stores the Hong Kong snapshot when the extra quotes fail', async () => {
+    hkFetch(() => new Response('', { status: 503 }))
+    const { env, run } = hkEnv(['hk09991'])
+    const { rows } = await refreshMarketBoard(env, 'hk')
+    expect(rows.map((row) => row.symbol)).toEqual(['00700'])
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['keeps the previous A-share snapshot during the call auction', ['0.000', '0.000', '18.05'], false],
+    ['stores the A-share snapshot when only a few stocks are suspended', ['17.90', '0.000', '18.05'], true],
+  ])('%s', async (_name, prices, stored) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: URL | string) =>
+      String(input).includes('getHQNodeDataSimple')
+        ? Response.json(prices.map((trade, index) => ({
+          code: `60000${index}`, name: `Stock ${index}`, trade, settlement: '17.81',
+          pricechange: '0.000', changepercent: '0.000', volume: 0, amount: 0,
+        })))
+        : new Response('')))
+    const run = vi.fn(async () => ({ success: true }))
+    const env = { DB: { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ run })) })) } } as unknown as Env
+
+    if (stored) expect((await refreshMarketBoard(env, 'cn')).rows).toHaveLength(2)
+    else await expect(refreshMarketBoard(env, 'cn')).rejects.toThrow('incomplete')
+    expect(run).toHaveBeenCalledTimes(stored ? 1 : 0)
+  })
 })

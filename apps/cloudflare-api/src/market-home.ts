@@ -90,7 +90,7 @@ const CN_SECTORS_URL =
   'https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php'
 const US_SPOT_URL =
   'https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&download=true'
-const US_QUOTE_URL = 'https://hq.sinajs.cn/list='
+const SINA_QUOTE_URL = 'https://hq.sinajs.cn/list='
 const US_QUOTE_BATCH_SIZE = 500
 const US_QUOTE_STALE_MS = 4 * 86_400_000
 const HK_SPOT_URL =
@@ -166,6 +166,10 @@ async function fetchCnSnapshot(): Promise<Pick<BoardSnapshot, 'rows' | 'sectors'
     )
     return item ? [item] : []
   })
+  // 集合竞价时现价全为 0；抛错以保留上一份快照，否则只剩个位数的股票。
+  if (rows.length < sourceRows.length / 2) {
+    throw new Error(`cn quotes incomplete: ${rows.length}/${sourceRows.length}`)
+  }
   let text = ''
   if (sectorResponse?.ok) {
     try {
@@ -225,6 +229,21 @@ function sinaUsCode(symbol: string): string {
   return `gb_${symbol.trim().toLowerCase().replace(/[^a-z0-9]/gu, '$')}`
 }
 
+/** 新浪批量报价：代码 → 字段。已退市或不存在的代码返回空串，不收录。 */
+async function fetchSinaQuotes(codes: string[]): Promise<Map<string, string[]>> {
+  const response = await fetch(`${SINA_QUOTE_URL}${codes.join(',')}`, {
+    headers: {
+      referer: 'https://finance.sina.com.cn/',
+      'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0',
+    },
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (!response.ok) throw new Error(`sina quotes HTTP ${response.status}`)
+  const text = new TextDecoder('gb18030').decode(await response.arrayBuffer())
+  return new Map([...text.matchAll(/hq_str_([^=]+)="([^"]+)"/gu)]
+    .map((match) => [match[1] ?? '', (match[2] ?? '').split(',')]))
+}
+
 /** 新浪最后成交时间形如 "Dec 22 04:00PM EST"，年份在另一字段；只取日期，跨年时回退一年。 */
 function sinaTradeDate(traded: string, year: string, now: number): number {
   const [month, day] = traded.trim().split(/\s+/u)
@@ -252,21 +271,8 @@ async function refreshUsRowsFromSina(env: Env): Promise<SpotQuote[]> {
   }
   const quotes = new Map<string, string[]>()
   await Promise.all(batches.map(async (batch) => {
-    const response = await fetch(
-      `${US_QUOTE_URL}${batch.map((row) => sinaUsCode(row.symbol)).join(',')}`,
-      {
-        headers: {
-          referer: 'https://finance.sina.com.cn/',
-          'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0',
-        },
-        signal: AbortSignal.timeout(20_000),
-      },
-    )
-    if (!response.ok) throw new Error(`sina us quotes HTTP ${response.status}`)
-    const text = new TextDecoder('gb18030').decode(await response.arrayBuffer())
-    for (const match of text.matchAll(/hq_str_(gb_[^=]+)="([^"]*)"/gu)) {
-      const fields = (match[2] ?? '').split(',')
-      if (fields.length > 30 && numeric(fields[1]) > 0) quotes.set(match[1] ?? '', fields)
+    for (const [code, fields] of await fetchSinaQuotes(batch.map((row) => sinaUsCode(row.symbol)))) {
+      if (fields.length > 30 && numeric(fields[1]) > 0) quotes.set(code, fields)
     }
   }))
   if (quotes.size < universe.length / 2) {
@@ -319,8 +325,47 @@ async function fetchUsRows(env: Env): Promise<SpotQuote[]> {
   }
 }
 
-/** 只取成交额前 900 只；此前按代码升序截取，01700 之后的港股全部缺失。 */
-async function fetchHkRows(): Promise<SpotQuote[]> {
+/** 产业链里成交额未进前 900 的港股，单独取报价；失败时只缺这几只，不影响整份快照。 */
+async function fetchChainHkRows(env: Env, listed: SpotQuote[]): Promise<SpotQuote[]> {
+  try {
+    const { results } = await env.DB
+      .prepare(
+        `SELECT c.key AS id
+         FROM industry_chain_snapshots s, json_each(s.payload_json, '$.companies') c
+         WHERE s.active = 1 AND c.key LIKE 'hk%'`,
+      )
+      .all<{ id: string }>()
+    const known = new Set(listed.map((row) => row.symbol))
+    const missing = results.map((row) => row.id.slice(2)).filter((symbol) => !known.has(symbol))
+    if (missing.length === 0) return []
+    const quotes = await fetchSinaQuotes(missing.map((symbol) => `rt_hk${symbol}`))
+    return missing.flatMap((symbol) => {
+      const fields = quotes.get(`rt_hk${symbol}`)
+      if (!fields) return []
+      const item = spotQuote(
+        'hk',
+        symbol,
+        (fields[1] ?? '').normalize('NFKC'),
+        numeric(fields[6]),
+        numeric(fields[3]),
+        numeric(fields[7]),
+        numeric(fields[8]),
+        numeric(fields[12]),
+        numeric(fields[11]),
+      )
+      return item ? [item] : []
+    })
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'market_board.hk_chain_quotes_failed',
+      error: error instanceof Error ? error.message : String(error),
+    }))
+    return []
+  }
+}
+
+/** 成交额前 900 只，加上产业链里未进榜的公司。此前按代码升序截取，01700 之后的港股全部缺失。 */
+async function fetchHkRows(env: Env): Promise<SpotQuote[]> {
   type SinaRow = Record<string, unknown>
   const pages = await Promise.all(
     Array.from({ length: 15 }, (_, index) => {
@@ -354,7 +399,7 @@ async function fetchHkRows(): Promise<SpotQuote[]> {
   if (rows.filter((row) => row.amount > 0).length < rows.length / 2) {
     throw new Error('hk turnover has been reset before the open')
   }
-  return rows
+  return [...rows, ...await fetchChainHkRows(env, rows)]
 }
 
 export async function refreshMarketBoard(
@@ -363,7 +408,7 @@ export async function refreshMarketBoard(
 ): Promise<BoardSnapshot> {
   const source = market === 'cn'
     ? await fetchCnSnapshot()
-    : { rows: market === 'us' ? await fetchUsRows(env) : await fetchHkRows() }
+    : { rows: market === 'us' ? await fetchUsRows(env) : await fetchHkRows(env) }
   const rows = source.rows
   if (rows.length === 0) throw new Error(`${market} board refresh returned no data`)
   const quotedAt = Date.now()
