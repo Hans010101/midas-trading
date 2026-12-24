@@ -55,6 +55,7 @@ const DAY = 86_400_000
 const BOTTLENECK_SCORE = 20
 const RETURNS_BATCH = 20
 const RETURNS_PER_RUN = 100
+const DAILY_CONCURRENCY = 4
 const RETURNS_KEEP = 7 * DAY
 const SEARCH_LIMIT = 30
 
@@ -261,10 +262,12 @@ export async function handleIndustryChainRoute(
   return respond(body)
 }
 
-type SparkSeries = {
-  symbol?: string
-  response?: { meta?: YahooSession; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }[]
+type SparkResponse = {
+  meta?: YahooSession
+  timestamp?: number[]
+  indicators?: { quote?: { close?: (number | null)[] }[] }
 }
+type SparkSeries = { symbol?: string; response?: SparkResponse[] }
 
 /**
  * 最新收盘价相对 days 天前最后一个收盘价的涨跌幅。以下情况没有可比价格，返回 null：
@@ -283,6 +286,40 @@ export function changeSince(timestamps: number[], closes: (number | null)[], day
   if (!base || base.time > target || base.time < target - 15 * DAY) return null
   const jumped = window.some((bar, index) => isUnadjusted(window[index - 1]?.close ?? bar.close, bar.close))
   return jumped ? null : (last.close / base.close - 1) * 100
+}
+
+/** 雅虎批量日线，一次请求一批；北交所不收录，不放进来（整批都不认识时会报 404）。 */
+async function fetchSpark(symbols: string[]) {
+  if (symbols.length === 0) return new Map<string | undefined, SparkResponse | undefined>()
+  const url = new URL('https://query1.finance.yahoo.com/v7/finance/spark')
+  url.search = new URLSearchParams({ symbols: symbols.join(','), range: '2y', interval: '1d' }).toString()
+  const response = await fetch(url, {
+    headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0' },
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  const payload = await response.json<{ spark?: { result?: SparkSeries[] } }>()
+  const series = new Map((payload.spark?.result ?? []).map((item) => [item.symbol, item.response?.[0]]))
+  if (series.size === 0) throw new Error('empty response')
+  return series
+}
+
+/** complete 为 false 表示行情源没有给全，调用方应保留已有的值。 */
+async function companyReturns(id: string, item: SparkResponse | undefined) {
+  const times = item?.timestamp ?? []
+  const closes = fillLatestClose(times, item?.indicators?.quote?.[0]?.close ?? [], item?.meta)
+  let complete = closes.some(Boolean)
+  let month = changeSince(times, closes, 30)
+  let year = changeSince(times, closes, 365)
+  if (month === null || year === null) {
+    const daily = await fetchDailyCloses(id.slice(2), id.slice(0, 2)).catch(() => null)
+    complete = daily?.closes.some(Boolean) ?? false
+    if (daily) {
+      month ??= changeSince(daily.times, daily.closes, 30)
+      year ??= changeSince(daily.times, daily.closes, 365)
+    }
+  }
+  return { id, complete, month, year }
 }
 
 /**
@@ -307,36 +344,15 @@ export async function refreshChainReturns(env: Env, now: number): Promise<void> 
   const ids = due.results.map((row) => row.id)
   let failed = 0
   for (let start = 0; start < ids.length; start += RETURNS_BATCH) {
-    const batch = new Map(ids.slice(start, start + RETURNS_BATCH)
-      .map((id) => [yahooSymbol(id.slice(2), id.slice(0, 2)), id]))
-    const url = new URL('https://query1.finance.yahoo.com/v7/finance/spark')
-    url.search = new URLSearchParams({ symbols: [...batch.keys()].join(','), range: '2y', interval: '1d' }).toString()
+    const batch = ids.slice(start, start + RETURNS_BATCH)
+      .map((id) => ({ id, symbol: yahooSymbol(id.slice(2), id.slice(0, 2)) }))
     try {
-      const response = await fetch(url, {
-        headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 Midas-Trading-Cloudflare/1.0' },
-        signal: AbortSignal.timeout(20_000),
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const payload = await response.json<{ spark?: { result?: SparkSeries[] } }>()
-      const series = new Map((payload.spark?.result ?? []).map((item) => [item.symbol, item.response?.[0]]))
-      if (series.size === 0) throw new Error('empty response')
-      const updates = await Promise.all([...batch].map(async ([symbol, id]) => {
-        const item = series.get(symbol)
-        const times = item?.timestamp ?? []
-        const closes = fillLatestClose(times, item?.indicators?.quote?.[0]?.close ?? [], item?.meta)
-        let complete = closes.some(Boolean)
-        let month = changeSince(times, closes, 30)
-        let year = changeSince(times, closes, 365)
-        if (month === null || year === null) {
-          const daily = await fetchDailyCloses(id.slice(2), id.slice(0, 2)).catch(() => null)
-          complete = daily?.closes.some(Boolean) ?? false
-          if (daily) {
-            month ??= changeSince(daily.times, daily.closes, 30)
-            year ??= changeSince(daily.times, daily.closes, 365)
-          }
-        }
-        return { id, complete, month, year }
-      }))
+      const series = await fetchSpark(batch.filter(({ id }) => !id.startsWith('cn92')).map(({ symbol }) => symbol))
+      const updates: Awaited<ReturnType<typeof companyReturns>>[] = []
+      for (let index = 0; index < batch.length; index += DAILY_CONCURRENCY) {
+        updates.push(...await Promise.all(batch.slice(index, index + DAILY_CONCURRENCY)
+          .map(({ id, symbol }) => companyReturns(id, series.get(symbol)))))
+      }
       await env.DB.batch(updates.map(({ id, complete, month, year }) => {
         if (!complete) {
           return env.DB

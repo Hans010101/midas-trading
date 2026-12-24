@@ -85,7 +85,8 @@ async function fetchSinaCloses(symbol: string): Promise<DailyCloses> {
   }
 }
 
-/** 单只股票近两年的日收盘价，已还原拆合股。 */
+/** 单只股票近两年的日收盘价，已还原拆合股。请求较密时行情源偶尔返回空内容，重试一次。 */
 export function fetchDailyCloses(symbol: string, market: string): Promise<DailyCloses> {
-  return market === 'cn' ? fetchSinaCloses(symbol) : fetchYahooCloses(symbol, market)
+  const load = () => market === 'cn' ? fetchSinaCloses(symbol) : fetchYahooCloses(symbol, market)
+  return load().catch(load)
 }

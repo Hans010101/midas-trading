@@ -230,6 +230,20 @@ it('fills what the batch source lacks from single-stock history, and keeps store
   expect(await north()).toMatchObject({ month: 25, year: 100 })
 })
 
+it('fills Beijing-listed companies without asking Yahoo', async () => {
+  await storeSnapshot(2, { ...snapshot, companies: { cn920185: '戊北' } })
+  const urls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+    urls.push(String(input))
+    if (String(input).endsWith('/qfq.js')) return new Response('{"d":"1900-01-01", "f":"1.0"}')
+    return Response.json([[31, '80'], [0, '100']]
+      .map(([ago, close]) => ({ day: new Date(QUIET - Number(ago) * DAY).toISOString().slice(0, 10), close })))
+  }))
+  await refreshChainReturns(env, QUIET)
+  expect(await get<ChainCompanyDetail>('/company/cn/920185')).toMatchObject({ month: 25, year: null })
+  expect(urls.some((url) => url.includes('yahoo'))).toBe(false)
+})
+
 it('measures returns to the latest session when its close is still missing', async () => {
   await storeSnapshot(1, { ...snapshot, companies: { us1ORE: '丁美' } })
   const times = [QUIET - 366 * DAY, QUIET - 31 * DAY, QUIET - DAY, QUIET].map((time) => time / 1_000)

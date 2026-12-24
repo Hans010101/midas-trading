@@ -41,6 +41,17 @@ it('rejects A-share closes when the factors are missing', async () => {
   await expect(fetchDailyCloses('920185', 'cn')).rejects.toThrow('403')
 })
 
+it('retries once when Sina answers with an empty body', async () => {
+  let calls = 0
+  vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+    if (String(input).endsWith('/qfq.js')) return new Response('{"d":"1900-01-01", "f":"1.0"}')
+    calls += 1
+    return calls === 1 ? new Response('') : Response.json([{ day: '2026-06-04', close: '16.000' }])
+  }))
+  expect((await fetchDailyCloses('920185', 'cn')).closes).toEqual([16])
+  expect(calls).toBe(2)
+})
+
 it('ignores Yahoo days without trades and applies its split records', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ chart: { result: [{
     timestamp: [1, 2, 3], events: { splits: { 3: { date: 3, numerator: 4, denominator: 1 } } },
