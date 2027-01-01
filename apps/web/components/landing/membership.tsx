@@ -9,19 +9,15 @@
 import { ArrowRight, Check, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 
-// 免费版能做什么(★数字与 PLAN_QUOTAS / 会员页一致:诊断 5 / 回测 3)
+// 免费版能做什么
 const FREE_FEATURES = [
-  'AI 沙盘诊断 5 次 / 月',
-  '策略回测 3 次 / 月',
   '加密 · 美股 · A 股 · 港股 四市场 K 线与行情',
   '合约维度图 · 缠论自动标注',
   '虚拟交易与条件单 · Telegram 推送',
 ]
 
-// Pro 解锁什么(exclusive 标★ · 数字与会员页一致:诊断 300 / 回测 150)
+// Pro 解锁什么(exclusive 标★)
 const PRO_FEATURES: { text: string; exclusive?: boolean }[] = [
-  { text: 'AI 沙盘诊断 300 次 / 月' },
-  { text: '策略回测 150 次 / 月' },
   { text: 'AI 决策卡 · 综合评分 + 多空研判 + 关键位', exclusive: true },
   { text: '实战策略清单 · 命中即提示的可执行策略', exclusive: true },
 ]

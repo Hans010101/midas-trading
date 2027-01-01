@@ -1,14 +1,12 @@
 /**
- * 首页静态官网 · 官网刀1 旅程式重排(看清市场 → 看懂结构 → 验证想法 → 虚拟实战)。
+ * 首页静态官网 · 官网刀1 旅程式重排(看清市场 → 虚拟实战)。
  *
- * 11 板块从上到下:
- *   1. TopNav        · 锚点:市场 / 沙盘 / 策略室 / 训练营 / 机器人 / 会员
+ * 板块从上到下:
+ *   1. TopNav        · 锚点:市场 / 训练营 / 机器人 / 会员
  *   2. Hero          · 主标保留「四市通览·点石成金」· 副标四市场(加密打头 · 平等叙事)
  *   3. Showcase      · 看清市场(全球页实拍)
  *   4. Markets       · 四市场卡:加密 → 美股 → A股 → 港股(★规格一致 · 不给加密加戏)
- *   5. StructureSandbox · 看懂结构(AI 沙盘助手 · components/landing/)
- *   6. ResearchLab   · 验证想法(策略研究室 · components/landing/)
- *   6.5 AcademyEntry · 交易训练营入口(教学内容 · 同 /lab 触达方式 · components/landing/)
+ *   6. AcademyEntry  · 交易训练营入口(教学内容 · components/landing/)
  *   7. BotRemote     · 点金 MIDAS · 远程控制(TG/飞书 bot · components/landing/)
  *   7.5 VirtualPractice · 虚拟实战(决策卡→一键下单→条件单 · components/landing/)
  *   8. ChanAndMore   · 缠论标注 + 其余能力收纳网格
@@ -26,10 +24,8 @@ import {
   BellRing,
   Bitcoin,
   CandlestickChart,
-  FlaskConical,
   Globe,
   Landmark,
-  Network,
   ScrollText,
   Target,
   Wallet,
@@ -42,8 +38,6 @@ import { AcademyEntry } from '@/components/landing/academy-entry'
 import { BotRemote } from '@/components/landing/bot-remote'
 import { ContactUsLink } from '@/components/landing/contact-us-link'
 import { Membership } from '@/components/landing/membership'
-import { ResearchLab } from '@/components/landing/research-lab'
-import { StructureSandbox } from '@/components/landing/structure-sandbox'
 import { VirtualPractice } from '@/components/landing/virtual-practice'
 import { JsonLd } from '@/components/seo/json-ld'
 import { organizationSchema, websiteSchema } from '@/lib/seo/schema'
@@ -78,8 +72,6 @@ export default function HomePage() {
       <Hero />
       <Showcase />
       <Markets />
-      <StructureSandbox />
-      <ResearchLab />
       <AcademyEntry />
       <BotRemote />
       <VirtualPractice />
@@ -120,12 +112,6 @@ function TopNav() {
         <nav className="hidden items-center gap-8 text-sm md:flex">
           <a href="#showcase" className="text-muted-foreground transition-colors hover:text-foreground">
             市场
-          </a>
-          <a href="#sandbox" className="text-muted-foreground transition-colors hover:text-foreground">
-            沙盘
-          </a>
-          <a href="#lab" className="text-muted-foreground transition-colors hover:text-foreground">
-            策略室
           </a>
           <a href="#academy" className="text-muted-foreground transition-colors hover:text-foreground">
             训练营
@@ -216,7 +202,7 @@ function Hero() {
             <span className="whitespace-nowrap text-midas-red">点石成金</span>
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-foreground/80 lg:text-lg">
-            覆盖加密货币、美股、A 股与港股四大市场——AI 决策卡研判多空,沙盘看懂结构,研究室回测验证想法,虚拟资金零风险磨练交易直觉。
+            覆盖加密货币、美股、A 股与港股四大市场——AI 决策卡研判多空,产业链追踪看清上下游,虚拟资金零风险磨练交易直觉。
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
@@ -227,7 +213,7 @@ function Hero() {
               <ArrowRight className="h-4 w-4" />
             </Link>
             <a
-              href="#sandbox"
+              href="#showcase"
               className="inline-flex items-center gap-2 rounded-md border border-midas-red bg-background/80 px-6 py-3 text-base font-medium text-midas-red backdrop-blur transition-colors hover:bg-midas-red-glow/40"
             >
               查看功能
@@ -235,8 +221,6 @@ function Hero() {
           </div>
           <div className="mt-8 flex flex-wrap items-center gap-5 text-xs text-foreground/70">
             <Stat icon={<Target className="h-4 w-4 text-midas-red" />} label="AI 决策卡" />
-            <Stat icon={<Network className="h-4 w-4 text-gold" />} label="11 因子结构沙盘" />
-            <Stat icon={<FlaskConical className="h-4 w-4 text-midas-red" />} label="回测研究室" />
             <Stat icon={<Wallet className="h-4 w-4 text-gold" />} label="虚拟资金 0 风险" />
           </div>
         </div>
@@ -392,7 +376,7 @@ function ChanAndMore() {
           </div>
         </div>
 
-        {/* 右 · 其余能力收纳网格(原 Features 区瘦身:决策卡/沙盘/回测已各有独立区) */}
+        {/* 右 · 其余能力收纳网格(原 Features 区瘦身:决策卡已有独立区) */}
         <div className="flex flex-col">
           <div className="mb-3 flex items-center gap-2">
             <Target className="h-5 w-5 text-midas-red" />
@@ -504,8 +488,7 @@ function Footer() {
             title="产品"
             links={[
               { label: '市场', href: '/global' },
-              { label: 'AI 沙盘助手', href: '#sandbox' },
-              { label: '策略研究室', href: '#lab' },
+              { label: '产业链追踪', href: '/chain' },
               { label: '行业快讯', href: '/news' },
               { label: '训练营', href: '/academy' },
               { label: '交易词典', href: '/academy/glossary' },

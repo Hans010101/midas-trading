@@ -49,7 +49,7 @@ const jetbrainsMono = localFont({
   ],
 })
 
-// 官网刀1:description 重写(加密打头 · 平等措辞 · 补港股 + 沙盘/回测关键词)
+// 官网刀1:description 重写(加密打头 · 平等措辞 · 补港股)
 // + openGraph / twitter 卡(分享到 TG / X 出预览图)
 export const metadata: Metadata = {
   metadataBase: new URL(PRODUCTION_WEB_URL),
@@ -61,11 +61,11 @@ export const metadata: Metadata = {
     default: 'Midas Trading（点金 Midas）· AI 原生跨市场分析终端',
   },
   description:
-    '覆盖加密、美股、A 股、港股四大市场的 AI 原生分析终端:11 因子结构沙盘、策略回测研究室、AI 决策卡与缠论自动标注。',
+    '覆盖加密、美股、A 股、港股四大市场的 AI 原生分析终端:AI 决策卡、缠论自动标注、产业链追踪与虚拟交易。',
   openGraph: {
     title: 'Midas Trading（点金 Midas）· AI 原生跨市场分析终端',
     description:
-      '加密 · 美股 · A 股 · 港股四市场一屏俯瞰,AI 决策卡与缠论标注研判多空,沙盘看懂结构,研究室回测验证想法。',
+      '加密 · 美股 · A 股 · 港股四市场一屏俯瞰,AI 决策卡与缠论标注研判多空,产业链追踪看清上下游。',
     url: '/',
     siteName: 'Midas Trading',
     images: [{ url: '/marketing/global.png', width: 1528, height: 951 }],

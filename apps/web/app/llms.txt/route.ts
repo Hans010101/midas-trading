@@ -73,7 +73,7 @@ ${sections.join('\n\n')}
 
 Midas Trading is an AI-native analysis and trading-education terminal for crypto, U.S., mainland
 China and Hong Kong markets. It combines public market data, deterministic calculations,
-AI-assisted structural summaries, backtests and virtual trading. All trading is simulated, and
+AI-assisted structural summaries and virtual trading. All trading is simulated, and
 the platform does not provide investment, financial or trading advice.
 
 ${englishSections.join('\n\n')}

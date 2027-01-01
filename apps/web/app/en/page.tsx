@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 const FEATURES = [
   ['Cross-market dashboard', 'Track crypto, U.S., mainland China and Hong Kong markets in one workspace.'],
   ['Structure analysis', 'Combine price action, indicators, derivatives metrics and Chan Theory annotations.'],
-  ['Strategy research', 'Backtest deterministic ideas and review results before using the virtual trading tools.'],
+  ['Virtual trading', 'Practise entries, exits and conditional orders with virtual funds only.'],
   ['Free academy', 'Learn through 118 English lessons and an 88-term trading glossary.'],
 ] as const
 
@@ -34,8 +34,8 @@ export default function EnglishHomePage() {
           Read market structure. Test ideas. Build a repeatable process.
         </h1>
         <p className="mt-5 max-w-2xl text-base leading-7 text-muted-foreground">
-          Midas Trading brings multi-market data, technical structure, AI-assisted analysis,
-          strategy research and virtual execution into one independent Cloudflare platform.
+          Midas Trading brings multi-market data, technical structure, AI-assisted analysis
+          and virtual execution into one independent Cloudflare platform.
         </p>
         <div className="mt-7 flex flex-wrap gap-3">
           <Link href="/global" className="rounded-md bg-midas-red px-5 py-2.5 text-sm font-medium text-white">

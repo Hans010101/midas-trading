@@ -32,8 +32,6 @@ const STATIC_PAGES: Array<[path: string, priority: number]> = [
   ['/crypto-market', 0.8],
   ['/workbench', 0.7],
   ['/screener', 0.6],
-  ['/lab', 0.6],
-  ['/lab/assistant', 0.5],
   ['/academy', 0.9],
   ['/academy/glossary', 0.9],
   ['/chain', 0.8],

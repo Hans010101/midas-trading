@@ -23,7 +23,7 @@ export default function EnglishMethodologyPage() {
         <h2 className="pt-4 font-serif text-xl font-bold">Data layer</h2>
         <p>Market pages prioritize exchange, index and public-market interfaces. Available fields include price, volume, funding rate, open interest and long/short ratios. Visible source and update-time information takes precedence over generated commentary; unavailable upstream fields remain empty rather than being estimated.</p>
         <h2 className="pt-4 font-serif text-xl font-bold">Calculation layer</h2>
-        <p>Moving averages, MACD, RSI, Bollinger Bands, backtest results and Chan Theory structures are produced by deterministic rules. Backtests use completed historical windows and do not introduce future data into earlier observations.</p>
+        <p>Moving averages, MACD, RSI, Bollinger Bands and Chan Theory structures are produced by deterministic rules.</p>
         <h2 className="pt-4 font-serif text-xl font-bold">AI layer</h2>
         <p>AI organizes inputs, explains structure and writes readable summaries. It does not replace raw market data. Generated statements should trace back to visible data, a rule or a named public source; if the model is unavailable, the platform keeps the rule-based output instead of inventing a conclusion.</p>
         <h2 className="pt-4 font-serif text-xl font-bold">Editorial process and corrections</h2>

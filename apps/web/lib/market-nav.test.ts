@@ -29,7 +29,6 @@ describe('resolveActiveMarket', () => {
   it('其他中性页/未知路径 → 全不亮(白名单天然覆盖未来新页)', () => {
     expect(resolveActiveMarket('/global', 'crypto')).toBeNull()
     expect(resolveActiveMarket('/watchlist', 'crypto')).toBeNull()
-    expect(resolveActiveMarket('/lab/assistant', 'crypto')).toBeNull()
     expect(resolveActiveMarket('/whatever-new-page', 'crypto')).toBeNull()
     expect(resolveActiveMarket(null, 'crypto')).toBeNull()
   })

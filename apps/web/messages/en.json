@@ -180,13 +180,6 @@
       "stats": "AI decision cards / 11-factor structure sandbox / Backtest lab / Virtual capital, zero risk",
       "title": "Global markets at a glance, turning insight into gold"
     },
-    "lab": {
-      "caveat": "Past performance does not indicate future results. Backtest results for reference only and does not constitute investment advice.",
-      "description": "\"Feels right\" doesn't count. Pick a strategy, symbol, and timeframe—the lab runs it against historical data end-to-end: P&L curve, win rate, max drawdown, all laid out in the report.",
-      "eyebrow": "Strategy Research Lab",
-      "features": "One-click backtest: strategy × symbol × timeframe, full report in minutes / P&L curve + full trade log, see exactly where you won and lost / AI hit rate retrospective: how often was it right? System keeps score, transparent to audit",
-      "title": "Test your idea against the data first"
-    },
     "markets": {
       "a_shares": "A-shares / Full Shanghai and Shenzhen markets, transparent adjustment methodology / 600519, 000001, 300750",
       "crypto": "Crypto / USDT perpetual futures, funding rates and open interest / BTC/USDT, ETH/USDT, SOL/USDT",
@@ -216,13 +209,6 @@
       "eyebrow": "Virtual practice trading",
       "steps": "AI decision card: score and key levels / One-click mock order: virtual capital / Conditional orders: execute on stop",
       "title": "AI judgment to order to risk management, fully simulated"
-    },
-    "sandbox": {
-      "caveat": "Currently covers crypto markets; more markets rolling in. Structure description is not price prediction and does not constitute investment advice.",
-      "description": "Markets are more than price. The sandbox assistant maps 11 market structure factors—longs vs shorts, whale positions, capital sentiment—into one correlation matrix. Which factors corroborate each other, which are diverging? See at a glance. Then AI explains the current structure in plain English: who's buying now, who's exiting, where's the crowding.",
-      "eyebrow": "AI Sandbox Assistant",
-      "features": "11 structure factors, values and judgments shown separately, no mixing / Factor correlation map: divergence and resonance auto-detected, rules interpretable / Conclusions-first Chinese structure diagnosis with data methodology notes",
-      "title": "Understand structure first, act second"
     },
     "showcase": {
       "subtitle": "Global four-market overview at a glance—crypto, US stocks, A-shares, HK stocks, live index digest",
@@ -796,8 +782,6 @@
     },
     "nav": {
       "market": "Markets",
-      "sandbox": "Sandbox",
-      "strategy": "Strategy Lab",
       "bot": "Bot",
       "global": "Global Markets",
       "crypto": "Crypto",
@@ -805,7 +789,6 @@
       "cn": "A-Shares",
       "hk": "HK Stocks",
       "watchlist": "Watchlist",
-      "lab": "Strategy Lab",
       "academy": "Academy",
       "calendar": "Economic Calendar",
       "account": "Account Center",
@@ -828,7 +811,6 @@
       "hk": "HK",
       "chain": "Industries",
       "watchlist": "Watchlist",
-      "lab": "Lab",
       "academy": "Academy",
       "calendar": "Calendar",
       "search": "Search"
@@ -986,8 +968,6 @@
     "landing": {
       "heroSplit1": "Four Markets",
       "heroSplit2": "Turn Insight into Gold",
-      "factorSandbox": "11-Factor Structure Sandbox",
-      "backtestLab": "Backtesting Lab",
       "zeroRisk": "Zero Real-Money Risk",
       "cryptoSource": "USDT perpetual futures · funding rates and open interest",
       "usSource": "Nasdaq · NYSE · adjusted prices",
@@ -996,7 +976,6 @@
       "factorSeparation": "11 structure factors · measurements and assessments shown separately",
       "factorGraph": "Factor graph · automatically detects divergence and confluence with explainable rules",
       "diagnosis": "Conclusion-first structure diagnosis with clear data definitions",
-      "oneClickBacktest": "One-click backtest · strategy × symbol × period · complete report in minutes",
       "tradeReview": "Equity curve and every trade · review exactly where gains and losses occurred",
       "aiAccuracy": "AI accuracy tracking · the system records how often its assessments were right",
       "enterAcademy": "Enter Academy",

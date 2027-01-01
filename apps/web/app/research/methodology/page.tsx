@@ -23,7 +23,7 @@ export default function MethodologyPage() {
         <h2 className="pt-4 font-serif text-xl font-bold">数据层</h2>
         <p>市场页面优先使用交易所、指数与公开市场接口，并按市场分别提供价格、成交量、资金费率、持仓量、多空比等可获得字段。页面展示的更新时间与数据源口径优先于 AI 文字描述；上游暂缺的数据明确显示为空，不用估算值补齐。</p>
         <h2 className="pt-4 font-serif text-xl font-bold">计算层</h2>
-        <p>MA、MACD、RSI、布林带、回测收益与缠论结构等结果由确定性规则计算。策略回测使用已完成的历史区间，不把未来数据带入过去，也不把一次回测结果包装为未来表现。</p>
+        <p>MA、MACD、RSI、布林带与缠论结构等结果由确定性规则计算。</p>
         <h2 className="pt-4 font-serif text-xl font-bold">AI 层</h2>
         <p>AI 用于归纳数据、解释结构和生成自然语言摘要，不负责改写原始行情。生成内容必须能回到可见数据、规则或公开来源；当模型服务不可用时，系统保留规则输出而不是编造结论。</p>
         <h2 className="pt-4 font-serif text-xl font-bold">内容与修正</h2>

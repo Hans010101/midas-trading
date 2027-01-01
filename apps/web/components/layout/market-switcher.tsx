@@ -43,15 +43,13 @@ export function MarketSwitcher({ className }: { className?: string }) {
 
   // 市场路由判定收敛进 lib/market-nav(纯函数 · vitest 钉死)——
   // 修复刀:原 active 链 `home ?? detail ?? storeMarket` 让 /account 等中性页
-  // 回退 store 残留值误亮"加密";逐页豁免(global/watchlist/lab)是反模式。
+  // 回退 store 残留值误亮"加密";逐页豁免(global/watchlist)是反模式。
   // 现反转白名单:store 兜底只在 /workbench 生效,其余非市场路径全不亮。
   const homeMarket = homeMarketOf(pathname)
   const detailMarket = detailMarketOf(pathname)
   const onGlobal = pathname?.startsWith('/global') ?? false
   // 自选汇总页(3.6)· 末位 Tab · 非市场,单独高亮
   const onWatchlist = pathname === '/watchlist'
-  // 策略研究室(P1-4d)· 非市场 · /lab 与 /lab/report 都算 · 单独高亮
-  const onLab = pathname?.startsWith('/lab') ?? false
   // 训练营(教学内容)· 非市场 · /academy 及子页(stage/article/glossary)都算 · 单独高亮
   const onAcademy = pathname?.startsWith('/academy') ?? false
   const onNews = pathname === '/news' || pathname === '/en/news'
@@ -160,18 +158,6 @@ export function MarketSwitcher({ className }: { className?: string }) {
         )}
       >
         {t('chain')}
-      </Link>
-      {/* 方案乙:研究室默认落 AI 沙盘助手(/lab 回测 URL 不动不破书签)*/}
-      <Link
-        href="/lab/assistant"
-        className={cn(
-          'whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors',
-          onLab
-            ? 'bg-midas-red text-primary-foreground'
-            : 'text-muted-foreground hover:bg-midas-red-glow hover:text-foreground',
-        )}
-      >
-        {t('lab')}
       </Link>
       <Link
         href="/academy"

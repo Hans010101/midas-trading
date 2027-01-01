@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
     return [
       { source: '/settings/wallet', destination: '/account', permanent: false },
       { source: '/settings', destination: '/account/alerts', permanent: false },
+      // 策略研究室(沙盘助手 + 回测)已下线,旧书签回全球页。
+      { source: '/lab/:path*', destination: '/global', permanent: false },
       // 市场目录只有 /cn/[symbol] 这类详情页,裸目录指向各市场首页,避免手输或爬虫落 404。
       { source: '/cn', destination: '/cn-market', permanent: true },
       { source: '/us', destination: '/us-market', permanent: true },
