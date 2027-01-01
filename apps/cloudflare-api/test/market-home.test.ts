@@ -80,17 +80,17 @@ describe('market home full-universe sources', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  const hkRows = [{
-    symbol: '00700', name: '腾讯控股', lasttrade: '360', prevclose: '350', pricechange: '10',
-    changepercent: '2.857', volume: '100', amount: '36000',
-  }]
+  const hkRows = Array.from({ length: 450 }, (_, index) => ({
+    symbol: index ? String(80_000 + index) : '00700', name: index ? `Stock ${index}` : '腾讯控股',
+    lasttrade: '360', prevclose: '350', pricechange: '10', changepercent: '2.857', volume: '100', amount: '36000',
+  }))
   const gbk = (bytes: string) => Uint8Array.from(bytes, (char) => char.charCodeAt(0))
   const hkEnv = (ids: string[]) => {
     const run = vi.fn(async () => ({ success: true }))
     const all = vi.fn(async () => ({ results: ids.map((id) => ({ id })) }))
     return { run, env: { DB: { prepare: vi.fn(() => ({ all, bind: vi.fn(() => ({ run })) })) } } as unknown as Env }
   }
-  const hkFetch = (quotes: () => Response) => {
+  const hkFetch = (quotes: () => Response, ranking = hkRows) => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
       const url = new URL(String(input))
@@ -98,7 +98,7 @@ describe('market home full-universe sources', () => {
         urls.push(url.href)
         return quotes()
       }
-      return Response.json(url.searchParams.get('page') === '1' ? hkRows : [])
+      return Response.json(url.searchParams.get('page') === '1' ? ranking : [])
     }))
     return urls
   }
@@ -114,9 +114,10 @@ describe('market home full-universe sources', () => {
     const { rows } = await refreshMarketBoard(env, 'hk')
 
     expect(urls).toEqual(['https://hq.sinajs.cn/list=rt_hk09991,rt_hk03331'])
-    expect(rows.map((row) => row.symbol)).toEqual(['00700', '09991'])
-    expect(rows[1]).toMatchObject({
-      name: 'Baozun-W', last_price: 8.17, prev_close: 8.6, change_amount: -0.43,
+    expect(rows).toHaveLength(451)
+    expect(rows[0]?.symbol).toBe('00700')
+    expect(rows[450]).toMatchObject({
+      symbol: '09991', name: 'Baozun-W', last_price: 8.17, prev_close: 8.6, change_amount: -0.43,
       change_pct: -5, amount: 81_700, volume: 10_000,
     })
     expect(run).toHaveBeenCalledOnce()
@@ -126,8 +127,19 @@ describe('market home full-universe sources', () => {
     hkFetch(() => new Response('', { status: 503 }))
     const { env, run } = hkEnv(['hk09991'])
     const { rows } = await refreshMarketBoard(env, 'hk')
-    expect(rows.map((row) => row.symbol)).toEqual(['00700'])
+    expect(rows).toHaveLength(450)
     expect(run).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['empty', []],
+    ['cut short', hkRows.slice(0, 60)],
+    ['without turnover', hkRows.map((row) => ({ ...row, amount: '0' }))],
+  ])('keeps the previous Hong Kong snapshot when the ranking is %s', async (_name, ranking) => {
+    hkFetch(() => new Response(gbk('var hq_str_rt_hk09991="BAOZUN-W,Baozun,8.5,8.600,8.7,8.0,8.170,-0.430,-5.000,8.16,8.17,81700,10000";')), ranking)
+    const { env, run } = hkEnv(['hk09991'])
+    await expect(refreshMarketBoard(env, 'hk')).rejects.toThrow('incomplete')
+    expect(run).not.toHaveBeenCalled()
   })
 
   it.each([

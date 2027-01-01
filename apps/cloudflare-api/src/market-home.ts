@@ -93,6 +93,8 @@ const US_SPOT_URL =
 const SINA_QUOTE_URL = 'https://hq.sinajs.cn/list='
 const US_QUOTE_BATCH_SIZE = 500
 const US_QUOTE_STALE_MS = 4 * 86_400_000
+const HK_SPOT_PAGES = 15
+const HK_SPOT_PAGE_SIZE = 60
 const HK_SPOT_URL =
   'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHKStockData'
 
@@ -368,11 +370,11 @@ async function fetchChainHkRows(env: Env, listed: SpotQuote[]): Promise<SpotQuot
 async function fetchHkRows(env: Env): Promise<SpotQuote[]> {
   type SinaRow = Record<string, unknown>
   const pages = await Promise.all(
-    Array.from({ length: 15 }, (_, index) => {
+    Array.from({ length: HK_SPOT_PAGES }, (_, index) => {
       const url = new URL(HK_SPOT_URL)
       url.search = new URLSearchParams({
         page: String(index + 1),
-        num: '60',
+        num: String(HK_SPOT_PAGE_SIZE),
         sort: 'amount',
         asc: '0',
         node: 'qbgg_hk',
@@ -395,9 +397,9 @@ async function fetchHkRows(env: Env): Promise<SpotQuote[]> {
     )
     return item ? [item] : []
   })
-  // 开盘前成交额清零，排序失去意义；抛错以保留上一份快照。
-  if (rows.filter((row) => row.amount > 0).length < rows.length / 2) {
-    throw new Error('hk turnover has been reset before the open')
+  // 开盘前榜单会返回空列表或成交额清零；抛错以保留上一份快照。
+  if (rows.filter((row) => row.amount > 0).length < (HK_SPOT_PAGES * HK_SPOT_PAGE_SIZE) / 2) {
+    throw new Error('hk ranking is incomplete or its turnover has been reset')
   }
   return [...rows, ...await fetchChainHkRows(env, rows)]
 }

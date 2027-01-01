@@ -261,11 +261,13 @@ it('takes Hong Kong quotes by turnover and keeps the last board before the open'
   vi.stubGlobal('fetch', vi.fn(async (input: URL) => {
     orders.add(input.searchParams.get('sort'))
     return Response.json(input.searchParams.get('page') === '1'
-      ? [{ symbol: '09988', name: '示例', lasttrade: '80', prevclose: '79', pricechange: '1', changepercent: '1.27', volume: '10', amount }]
+      ? Array.from({ length: 450 }, (_, index) => ({
+        symbol: String(80_000 + index), name: '示例', lasttrade: '80', prevclose: '79', pricechange: '1', changepercent: '1.27', volume: '10', amount,
+      }))
       : [])
   }))
-  expect((await refreshMarketBoard(env, 'hk')).rows).toHaveLength(1)
+  expect((await refreshMarketBoard(env, 'hk')).rows).toHaveLength(450)
   expect([...orders]).toEqual(['amount'])
   amount = '0'
-  await expect(refreshMarketBoard(env, 'hk')).rejects.toThrow('before the open')
+  await expect(refreshMarketBoard(env, 'hk')).rejects.toThrow('turnover has been reset')
 })
