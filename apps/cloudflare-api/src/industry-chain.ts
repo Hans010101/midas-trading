@@ -37,14 +37,14 @@ export type ChainSnapshot = Readonly<{
   teardowns?: Record<string, { part: string; chain: string; segment: string }[]>
 }>
 
-type Company = ChainReturns & {
+export type Company = ChainReturns & {
   id: string
   market: ChainMarket
   symbol: string
   name: string
   lastPrice: number | null
 }
-type Loaded = Readonly<{
+export type Loaded = Readonly<{
   signature: string
   snapshot: ChainSnapshot
   companies: Map<string, Company>
@@ -61,13 +61,13 @@ const SEARCH_LIMIT = 30
 
 let cached: Loaded | null = null
 
-function average(values: (number | null)[]): number | null {
+export function average(values: (number | null)[]): number | null {
   const known = values.filter((value) => value !== null)
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null
 }
 
 /** 三地交易时段不同，涨跌只按 A 股平均；没有 A 股才用全部公司。 */
-function comparable(ids: string[], companies: Map<string, Company>) {
+export function comparable(ids: string[], companies: Map<string, Company>) {
   const members = [...new Set(ids)].flatMap((id) => companies.get(id) ?? [])
   const mainland = members.filter((company) => company.market === 'cn')
   return { members, basis: mainland.length ? mainland : members }
@@ -93,27 +93,31 @@ function summarize(
 }
 
 /** 结构、行情、区间涨跌任一更新才重新读取整份数据，其余请求只查三个版本号。 */
-async function load(env: Env): Promise<Loaded> {
-  const [active, boards, returns] = await env.DB.batch<Record<string, number | string | null>>([
+export async function load(env: Env): Promise<Loaded> {
+  const [active, boards, returns, research] = await env.DB.batch<Record<string, number | string | null>>([
     env.DB.prepare('SELECT version FROM industry_chain_snapshots WHERE active = 1'),
     env.DB.prepare('SELECT market, quoted_at FROM market_home_boards ORDER BY market'),
     env.DB.prepare('SELECT COUNT(*) AS stored, MAX(updated_at) AS updated_at FROM industry_chain_returns'),
+    env.DB.prepare("SELECT updated_at FROM industry_research WHERE key = 'companies'"),
   ])
   if (!active?.results.length) throw new HttpError(503, '产业链数据暂不可用')
-  const signature = JSON.stringify([active.results, boards?.results, returns?.results])
+  const signature = JSON.stringify([active.results, boards?.results, returns?.results, research?.results])
   if (cached?.signature === signature) return cached
 
-  const [stored, quotes, changes] = await Promise.all([
+  const [stored, quotes, changes, extra] = await Promise.all([
     env.DB.prepare('SELECT payload_json FROM industry_chain_snapshots WHERE active = 1')
       .first<{ payload_json: string }>(),
     env.DB.prepare('SELECT payload_json FROM market_home_boards').all<{ payload_json: string }>(),
     env.DB.prepare('SELECT company_id, month_pct, year_pct FROM industry_chain_returns')
       .all<{ company_id: string; month_pct: number | null; year_pct: number | null }>(),
+    env.DB.prepare("SELECT data_json FROM industry_research WHERE key = 'companies'").first<{ data_json: string }>(),
   ])
   if (!stored) throw new HttpError(503, '产业链数据暂不可用')
   const snapshot = JSON.parse(stored.payload_json) as ChainSnapshot
   const companies = new Map<string, Company>()
-  for (const [id, name] of Object.entries(snapshot.companies)) {
+  // 研究内容里的公司不一定在全景图的环节里，也要有名称和涨跌。
+  const names = { ...(extra ? JSON.parse(extra.data_json) as Record<string, string> : {}), ...snapshot.companies }
+  for (const [id, name] of Object.entries(names)) {
     companies.set(id, {
       id, market: id.slice(0, 2) as ChainMarket, symbol: id.slice(2), name,
       lastPrice: null, today: null, month: null, year: null,
@@ -234,7 +238,7 @@ export async function handleIndustryChainRoute(
   requestId: string,
 ): Promise<Response | null> {
   const url = new URL(request.url)
-  const route = /^\/api\/v1\/industry\/chains(?:\/(search|company\/(cn|hk|us)\/([A-Za-z0-9.-]{1,12})|[a-z0-9-]{1,40}))?$/u
+  const route = /^\/api\/v1\/industry\/chains(?:\/(search|company\/(cn|hk|us|gl)\/([A-Za-z0-9.-]{1,12})|[a-z0-9-]{1,40}))?$/u
     .exec(url.pathname)
   if (!route) return null
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -311,7 +315,7 @@ async function companyReturns(id: string, item: SparkResponse | undefined) {
   let complete = closes.some(Boolean)
   let month = changeSince(times, closes, 30)
   let year = changeSince(times, closes, 365)
-  if (month === null || year === null) {
+  if ((month === null || year === null) && !id.startsWith('gl')) {
     const daily = await fetchDailyCloses(id.slice(2), id.slice(0, 2)).catch(() => null)
     complete = daily?.closes.some(Boolean) ?? false
     if (daily) {
@@ -332,10 +336,14 @@ export async function refreshChainReturns(env: Env, now: number): Promise<void> 
   const quiet = new Date(now).getUTCHours() >= 21
   const due = await env.DB
     .prepare(
-      `SELECT c.key AS id
-       FROM industry_chain_snapshots s, json_each(s.payload_json, '$.companies') c
-       LEFT JOIN industry_chain_returns r ON r.company_id = c.key
-       WHERE s.active = 1 AND (r.company_id IS NULL OR (? AND r.updated_at < ?))
+      `SELECT c.id
+       FROM (
+         SELECT m.key AS id FROM industry_chain_snapshots s, json_each(s.payload_json, '$.companies') m WHERE s.active = 1
+         UNION
+         SELECT m.key FROM industry_research d, json_each(d.data_json) m WHERE d.key = 'companies'
+       ) c
+       LEFT JOIN industry_chain_returns r ON r.company_id = c.id
+       WHERE r.company_id IS NULL OR (? AND r.updated_at < ?)
        ORDER BY r.updated_at
        LIMIT ?`,
     )
@@ -345,7 +353,7 @@ export async function refreshChainReturns(env: Env, now: number): Promise<void> 
   let failed = 0
   for (let start = 0; start < ids.length; start += RETURNS_BATCH) {
     const batch = ids.slice(start, start + RETURNS_BATCH)
-      .map((id) => ({ id, symbol: yahooSymbol(id.slice(2), id.slice(0, 2)) }))
+      .map((id) => ({ id, symbol: id.startsWith('gl') ? id.slice(2) : yahooSymbol(id.slice(2), id.slice(0, 2)) }))
     try {
       const series = await fetchSpark(batch.filter(({ id }) => !id.startsWith('cn92')).map(({ symbol }) => symbol))
       const updates: Awaited<ReturnType<typeof companyReturns>>[] = []

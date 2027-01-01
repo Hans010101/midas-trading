@@ -1,6 +1,6 @@
 'use client'
 
-import type { ChainDetail as ChainDetailData, ChainSegment } from '@midas/shared'
+import type { ChainDetail as ChainDetailData, ChainResearch as Research, ChainSegment } from '@midas/shared'
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
@@ -11,8 +11,10 @@ import { useRuntimeDocumentTitle } from '@/hooks/use-runtime-document-title'
 import { HEAT_MODES, HOT_SCORE, STAGES, nameOf } from '@/lib/industry-chain'
 import { cn } from '@/lib/utils'
 
+import { ChainResearch } from './chain-research'
 import { Change } from './change'
-import { openCompany } from './company-panel'
+import { openCompany } from './open-company'
+import { Breadcrumb, Heading } from './parts'
 import { Teardown } from './teardown'
 
 const STAGE_COLOR = { up: 'bg-midas-red', mid: 'bg-midas-red-deep', down: 'bg-[#6F0B19]' }
@@ -49,7 +51,7 @@ function Segment({ segment, id, focused, english }: { segment: ChainSegment; id:
   )
 }
 
-export function ChainDetail({ data }: { data: ChainDetailData }) {
+export function ChainDetail({ data, research }: { data: ChainDetailData; research: Research | null }) {
   const { locale } = useRuntimeLocale()
   const english = locale === 'en'
   useRuntimeDocumentTitle({ locale, english: `${data.nameEn} Industry Chain`, chinese: `${data.name}产业链` })
@@ -72,18 +74,14 @@ export function ChainDetail({ data }: { data: ChainDetailData }) {
 
   return (
     <>
-      <nav aria-label={english ? 'Breadcrumb' : '位置'} className="mb-2 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-        <Link href="/chain" className="py-1.5 text-midas-red hover:underline dark:text-midas-red-soft">{english ? 'Industry map' : '全景图'}</Link>
-        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
-        <span>{nameOf(data.groupName, locale)}</span>
-      </nav>
+      <Breadcrumb items={[{ label: nameOf(data.groupName, locale) }]} />
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
         <h1 className="w-full font-serif text-2xl font-bold sm:w-auto sm:text-3xl">{nameOf(data, locale)}</h1>
         {HEAT_MODES.flatMap((mode) => mode.id === 'bottleneck' ? [] : [
           <span key={mode.id} className="text-[15px]">{mode[locale]} <Change value={data[mode.id]} /></span>,
         ])}
       </div>
-      {data.outlook && <p className="mt-2 text-base">{data.outlook}</p>}
+      {data.outlook && !research?.pros && <p className="mt-2 text-base">{data.outlook}</p>}
       {data.related.length > 0 && (
         <ul aria-label={english ? 'Related industries' : '关联产业'} className="mt-3 flex flex-wrap gap-2">
           {data.related.map((item) => (
@@ -95,7 +93,9 @@ export function ChainDetail({ data }: { data: ChainDetailData }) {
           ))}
         </ul>
       )}
+      {research && <ChainResearch data={research} />}
       <Teardown data={data} />
+      {research && <Heading>{english ? 'All segments' : '全部环节'}</Heading>}
       <div className="mt-5 grid gap-6 lg:auto-cols-fr lg:grid-flow-col">
         {stages.map((stage, position) => (
           <section key={stage.id} className="relative min-w-0">

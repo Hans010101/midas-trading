@@ -1,6 +1,6 @@
-/** 产业链全景图 API client(浏览器侧:搜索与公司侧栏;页面数据由 server 端直取)。 */
+/** 产业链 API client(浏览器侧:搜索与公司侧栏;页面数据由 server 端直取)。 */
 
-import type { ChainCompanyDetail, ChainMarket, ChainSearchHit } from '@midas/shared'
+import type { ChainCompanyDetail, ChainMarket, ChainSearchHit, CompanyProfile } from '@midas/shared'
 
 import { fetchWithRetry } from './fetch-with-retry'
 
@@ -26,4 +26,14 @@ export async function fetchChainCompany(
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   return await response.json() as ChainCompanyDetail
+}
+
+/** 公司名片、最新财报和最近信号。 */
+export async function fetchCompanyProfile(market: ChainMarket, symbol: string, signal?: AbortSignal): Promise<CompanyProfile> {
+  const response = await fetchWithRetry(
+    `${API_BASE}/api/v1/industry/research/company/${market}${encodeURIComponent(symbol)}`,
+    { signal },
+  )
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return await response.json() as CompanyProfile
 }

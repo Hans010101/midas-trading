@@ -20,6 +20,7 @@ import { handleBotPresetRoute } from './bot-preset'
 import { handleBollScanRoute, runTelegramMarketCron } from './boll-scan'
 import { handleCryptoMarketRoute } from './crypto-market'
 import { handleIndustryChainRoute, refreshChainReturns } from './industry-chain'
+import { handleIndustryResearchRoute } from './industry-research'
 import { handleIndustryNewsRoute, refreshIndustryNews } from './industry-news'
 import { handleEconRoute, refreshEconCalendar, runEconReminderScan } from './econ'
 import { handleChanAnalysisRoute } from './chan-analysis'
@@ -170,6 +171,7 @@ export default {
         (await handleCryptoMarketRoute(request, requestId)) ??
         (await handleIndustryNewsRoute(request, env, requestId)) ??
         (await handleIndustryChainRoute(request, env, requestId)) ??
+        (await handleIndustryResearchRoute(request, env, requestId)) ??
         (await handleEconRoute(request, env, requestId)) ??
         (await handleOverviewRoute(request, env, requestId)) ??
         (await handleMarketHomeRoute(request, env, requestId)) ??

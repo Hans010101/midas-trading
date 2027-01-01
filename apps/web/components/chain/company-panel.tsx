@@ -9,25 +9,14 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 
 import { useRuntimeLocale } from '@/components/i18n/locale-runtime-provider'
-import { fetchChainCompany } from '@/lib/api/industry-chain'
+import { fetchChainCompany, fetchCompanyProfile } from '@/lib/api/industry-chain'
 import {
-  HEAT_MODES, companyParam, nameOf, parseCompanyParam, segmentHref, stageLabel,
+  HEAT_MODES, MARKET_NAME, nameOf, parseCompanyParam, segmentHref, stageLabel,
 } from '@/lib/industry-chain'
 import { detailHref } from '@/lib/seo/detail-symbols'
-import type { ChainCompany, ChainMarket } from '@midas/shared'
 
 import { Change } from './change'
-
-const MARKET_NAME: Record<ChainMarket, { zh: string; en: string }> = {
-  cn: { zh: 'A股', en: 'A-share' }, hk: { zh: '港股', en: 'Hong Kong' }, us: { zh: '美股', en: 'US' },
-}
-
-/** 浅层改地址(Next 会同步 useSearchParams),不重新请求整页。 */
-export function openCompany(company: Pick<ChainCompany, 'market' | 'symbol'>): void {
-  const url = new URL(window.location.href)
-  url.searchParams.set('company', companyParam(company))
-  window.history.pushState(null, '', url)
-}
+import { CompanyProfileView } from './company-profile'
 
 function closeCompany(): void {
   const url = new URL(window.location.href)
@@ -47,13 +36,21 @@ export function CompanyPanel() {
     retry: 0,
   })
 
+  const { data: profile } = useQuery({
+    queryKey: ['chain-company-profile', target?.market, target?.symbol],
+    queryFn: ({ signal }) => fetchCompanyProfile(target!.market, target!.symbol, signal),
+    enabled: target !== null,
+    staleTime: 60_000,
+    retry: 0,
+  })
+
   return (
     <Dialog.Root open={target !== null} onOpenChange={(open) => { if (!open) closeCompany() }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/30" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed inset-y-0 right-0 z-50 w-full max-w-[400px] overflow-y-auto border-l border-border bg-background p-5 shadow-xl focus:outline-none"
+          className="fixed inset-y-0 right-0 z-50 w-full max-w-[480px] overflow-y-auto border-l border-border bg-background p-5 shadow-xl focus:outline-none"
         >
           <Dialog.Close
             aria-label={english ? 'Close' : '关闭'}
@@ -69,22 +66,25 @@ export function CompanyPanel() {
           )}
           {company ? (
             <>
-              <div className="mt-4 font-mono text-3xl font-medium tabular-nums">{company.lastPrice ?? '—'}</div>
+              {company.lastPrice !== null && <div className="mt-4 font-mono text-3xl font-medium tabular-nums">{company.lastPrice}</div>}
               <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
-                {HEAT_MODES.flatMap((mode) => mode.id === 'bottleneck' ? [] : [
+                {HEAT_MODES.flatMap((mode) => mode.id === 'bottleneck' || (mode.id === 'today' && company.market === 'gl') ? [] : [
                   <div key={mode.id}>
                     <dt className="text-muted-foreground">{mode[locale]}</dt>
                     <dd><Change value={company[mode.id]} className="text-base" /></dd>
                   </div>,
                 ])}
               </dl>
-              <Link
-                href={detailHref(company)}
-                className="mt-5 flex h-11 items-center justify-center rounded-md bg-midas-red font-medium text-white hover:bg-midas-red/90"
-              >
-                {english ? 'View quote' : '看行情'}
-              </Link>
-              <h3 className="mt-6 font-serif text-lg font-bold">{english ? 'Industries' : '所在产业链'}</h3>
+              {company.market !== 'gl' && (
+                <Link
+                  href={detailHref({ symbol: company.symbol, market: company.market, name: company.name })}
+                  className="mt-5 flex h-11 items-center justify-center rounded-md bg-midas-red font-medium text-white hover:bg-midas-red/90"
+                >
+                  {english ? 'View quote' : '看行情'}
+                </Link>
+              )}
+              {profile && <CompanyProfileView profile={profile} />}
+              {company.positions.length > 0 && <h3 className="mt-6 font-serif text-lg font-bold">{english ? 'Industries' : '所在产业链'}</h3>}
               <ul className="mt-1">
                 {company.positions.map((position) => (
                   <li key={`${position.key}-${position.index}`} className="border-b border-border">

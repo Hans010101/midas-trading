@@ -7,14 +7,12 @@ import { useRef, useState } from 'react'
 
 import { useRuntimeLocale } from '@/components/i18n/locale-runtime-provider'
 import { useChainSearch } from '@/hooks/use-chain-search'
-import { nameOf, searchHitHref, stageLabel, type ChainLocale } from '@/lib/industry-chain'
+import { MARKET_NAME, nameOf, searchHitHref, stageLabel, type ChainLocale } from '@/lib/industry-chain'
 
-import { openCompany } from './company-panel'
-
-const MARKET = { cn: { zh: 'A股', en: 'A-share' }, hk: { zh: '港股', en: 'HK' }, us: { zh: '美股', en: 'US' } }
+import { openCompany } from './open-company'
 
 function describe(hit: ChainSearchHit, locale: ChainLocale): [title: string, code: string, kind: string] {
-  if (hit.type === 'company') return [hit.name, hit.symbol, MARKET[hit.market][locale]]
+  if (hit.type === 'company') return [hit.name, hit.symbol, MARKET_NAME[hit.market][locale]]
   if (hit.type === 'chain') return [nameOf(hit, locale), '', locale === 'en' ? 'Industry' : '产业']
   return [hit.segment, '', `${nameOf(hit, locale)} · ${stageLabel(hit.stage, locale)}`]
 }
