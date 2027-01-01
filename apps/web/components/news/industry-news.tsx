@@ -79,13 +79,13 @@ export async function NewsTimeline({ searchParams, english = false }: { searchPa
       <TopNav />
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
         <header className="mb-6">
-          <h1 className="font-serif text-2xl font-bold">{english ? 'Market news' : '行业快讯'}</h1>
+          <h1 className="font-serif text-2xl font-bold">{english ? 'Market news' : '行业资讯'}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{english
             ? 'Follow crypto, mainland China, US and Hong Kong equities, and macro policy.'
             : '追踪加密、A 股、美股、港股与宏观政策动态。'}</p>
         </header>
 
-        <section aria-label={english ? 'Latest headlines' : '最新快讯'}>
+        <section aria-label={english ? 'Latest headlines' : '最新资讯'}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <nav aria-label={english ? 'Market' : '选择市场'} className="flex flex-wrap gap-1">
               {(Object.keys(marketNames) as Filter[]).map(key => (
@@ -121,9 +121,9 @@ export async function NewsTimeline({ searchParams, english = false }: { searchPa
           {delayed.length > 0 && <p className="mt-4 text-sm text-muted-foreground">{english
             ? 'Some sources are delayed for ' : '部分来源更新延迟，涉及'}{delayed.map(label).join(english ? ', ' : '、')}{english ? '.' : '。'}</p>}
           {!slice.length && <p role="status" className="mt-5 rounded-xl border border-paper bg-cream p-5 text-sm text-muted-foreground">
-            {data ? (importantOnly ? (english ? 'No important headlines in this window.' : '所选时段暂无重要快讯。')
+            {data ? (importantOnly ? (english ? 'No important headlines in this window.' : '所选时段暂无重要资讯。')
               : (english ? 'No headlines in this window.' : '所选市场在该时段暂无收录。'))
-              : (english ? 'Headlines are temporarily unavailable. Please refresh shortly.' : '快讯暂时无法加载，请稍后刷新。')}
+              : (english ? 'Headlines are temporarily unavailable. Please refresh shortly.' : '资讯暂时无法加载，请稍后刷新。')}
           </p>}
           {Array.from(byDay, ([day, headlines]) => (
             <section key={day} className="mt-5" aria-label={day}>
@@ -160,12 +160,12 @@ export async function NewsTimeline({ searchParams, english = false }: { searchPa
               </ol>
             </section>
           ))}
-          {(page > 1 || endPage < pages) && <nav aria-label={english ? 'More headlines' : '更多快讯'} className="mt-4 flex items-center justify-center gap-4 text-sm">
-            {page > 1 && <Link prefetch={false} className="text-midas-red hover:underline" href={href(market, days, page - 1)}>{english ? 'Newer headlines' : '查看较新快讯'}</Link>}
+          {(page > 1 || endPage < pages) && <nav aria-label={english ? 'More headlines' : '更多资讯'} className="mt-4 flex items-center justify-center gap-4 text-sm">
+            {page > 1 && <Link prefetch={false} className="text-midas-red hover:underline" href={href(market, days, page - 1)}>{english ? 'Newer headlines' : '查看较新资讯'}</Link>}
             {nextStory && <Link prefetch={false} scroll={false}
               className="inline-flex items-center gap-2 rounded-md border border-border px-4 py-2 hover:bg-surface-subtle focus-visible:outline-midas-red"
               href={href(market, days, page, endPage - page + 1) + '#' + encodeURIComponent('headline-' + nextStory.sources[0]!.url)}>
-              {english ? 'Load older headlines' : '加载更早快讯'}<ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+              {english ? 'Load older headlines' : '加载更早资讯'}<ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
             </Link>}
           </nav>}
           <NewsReadingPosition endPage={endPage} />
