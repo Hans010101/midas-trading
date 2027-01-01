@@ -20,7 +20,7 @@ const INDICES_KEY = 'live:indices'
 // ---------- 读取 ----------
 
 /** 超过单条语句上限的内容导入时切成几段，按编号拼回。 */
-async function read<T>(env: Env, name: string): Promise<T | null> {
+export async function readBoard<T>(env: Env, name: string): Promise<T | null> {
   const rows = await env.DB
     .prepare("SELECT data_json FROM industry_research WHERE key >= ? AND key < ? ORDER BY key")
     .bind(`board:${name}#`, `board:${name}$`)
@@ -101,12 +101,12 @@ function monday(now: number): string {
 }
 
 async function context(env: Env) {
-  const [loaded, quotes, indices] = await Promise.all([load(env), read<Quotes>(env, 'quotes'), readIndices(env)])
+  const [loaded, quotes, indices] = await Promise.all([load(env), readBoard<Quotes>(env, 'quotes'), readIndices(env)])
   return { quote: liveQuotes(loaded, quotes ?? {}), indices }
 }
 
 async function home(env: Env, now: number): Promise<BoardHome | null> {
-  const [data, { quote, indices }] = await Promise.all([read<BoardHome>(env, 'home'), context(env)])
+  const [data, { quote, indices }] = await Promise.all([readBoard<BoardHome>(env, 'home'), context(env)])
   if (!data) return null
   const changes = itemChanges(data.items.map((item) => item.key), data.companies, quote, indices)
   const start = monday(now)
@@ -120,7 +120,7 @@ async function home(env: Env, now: number): Promise<BoardHome | null> {
 
 async function panorama(env: Env): Promise<BoardPanorama | null> {
   const [data, base, { quote, indices }] = await Promise.all([
-    read<BoardPanorama>(env, 'panorama'), read<BoardHome>(env, 'home'), context(env),
+    readBoard<BoardPanorama>(env, 'panorama'), readBoard<BoardHome>(env, 'home'), context(env),
   ])
   if (!data) return null
   const changes = itemChanges(data.items.map((item) => item.key), base?.companies ?? [], quote, indices)
@@ -128,7 +128,7 @@ async function panorama(env: Env): Promise<BoardPanorama | null> {
 }
 
 async function browse(env: Env): Promise<BoardBrowse | null> {
-  const [data, { quote, indices }] = await Promise.all([read<BoardBrowse>(env, 'browse'), context(env)])
+  const [data, { quote, indices }] = await Promise.all([readBoard<BoardBrowse>(env, 'browse'), context(env)])
   if (!data) return null
   return {
     ...data,
@@ -164,10 +164,10 @@ async function yearSeries(id: string, now: number): Promise<number[] | null> {
 }
 
 async function company(env: Env, key: string, now: number): Promise<BoardCompanyDetail | null> {
-  const [loaded, quotes] = await Promise.all([load(env), read<Quotes>(env, 'quotes')])
+  const [loaded, quotes] = await Promise.all([load(env), readBoard<Quotes>(env, 'quotes')])
   // 站内其他页面只知道公司 id（如 cn300750），两种写法都认。
   const code = quotes?.[key] ? key : Object.keys(quotes ?? {}).find((item) => quotes![item]![0] === key)
-  const data = code ? await read<BoardCompanyDetail>(env, `company:${code}`) : null
+  const data = code ? await readBoard<BoardCompanyDetail>(env, `company:${code}`) : null
   if (!data?.company) return null
   const live = liveQuotes(loaded, quotes!)(code!)
   const ratio = live?.ratio ?? 1
@@ -195,9 +195,9 @@ async function company(env: Env, key: string, now: number): Promise<BoardCompany
 
 async function research(env: Env, items: string[], sector: string | null): Promise<BoardResearch | null> {
   const [themes, sectors, base, { quote, indices }] = await Promise.all([
-    Promise.all(items.map((key) => read<BoardResearch['themes'][number]>(env, `research:${key}`))),
-    sector ? read<Record<string, string>>(env, 'sectors') : null,
-    read<BoardHome>(env, 'home'),
+    Promise.all(items.map((key) => readBoard<BoardResearch['themes'][number]>(env, `research:${key}`))),
+    sector ? readBoard<Record<string, string>>(env, 'sectors') : null,
+    readBoard<BoardHome>(env, 'home'),
     context(env),
   ])
   const changes = itemChanges(items, base?.companies ?? [], quote, indices)
@@ -215,7 +215,7 @@ async function research(env: Env, items: string[], sector: string | null): Promi
 
 async function searchIndex(env: Env): Promise<BoardSearchIndex | null> {
   const [data, base, { quote, indices }] = await Promise.all([
-    read<BoardSearchIndex>(env, 'search'), read<BoardHome>(env, 'home'), context(env),
+    readBoard<BoardSearchIndex>(env, 'search'), readBoard<BoardHome>(env, 'home'), context(env),
   ])
   if (!data) return null
   const changes = itemChanges(data.themes.map((theme) => theme.key), base?.companies ?? [], quote, indices)
@@ -235,7 +235,7 @@ async function searchIndex(env: Env): Promise<BoardSearchIndex | null> {
 
 /** 站内搜索用：行业和主题、环节、公司，按全等、开头、包含排序。 */
 async function find(env: Env, query: string, limit: number): Promise<BoardSearchHit[]> {
-  const [data, pano] = await Promise.all([read<BoardBrowse>(env, 'browse'), read<BoardPanorama>(env, 'panorama')])
+  const [data, pano] = await Promise.all([readBoard<BoardBrowse>(env, 'browse'), readBoard<BoardPanorama>(env, 'panorama')])
   if (!data || !pano) return []
   const text = query.toLowerCase()
   const ranked: [rank: number, hit: BoardSearchHit][] = []
@@ -273,12 +273,12 @@ export async function handleIndustryBoardRoute(request: Request, env: Env, reque
   let body: unknown = null
   if (id) {
     if (kind === 'company') body = await company(env, id, now)
-    if (DETAILS.has(kind)) body = await read(env, `${kind}:${id}`)
+    if (DETAILS.has(kind)) body = await readBoard(env, `${kind}:${id}`)
   } else if (kind === 'home') body = await home(env, now)
   else if (kind === 'browse') body = await browse(env)
   else if (kind === 'panorama') body = await panorama(env)
   else if (kind === 'search') body = await searchIndex(env)
-  else if (LISTS.has(kind)) body = await read<BoardNodes>(env, kind)
+  else if (LISTS.has(kind)) body = await readBoard<BoardNodes>(env, kind)
   else if (kind === 'research') {
     const items = url.searchParams.get('items') ?? ''
     const sector = url.searchParams.get('sector')

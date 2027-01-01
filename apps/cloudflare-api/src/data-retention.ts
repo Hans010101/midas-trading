@@ -25,6 +25,8 @@ const RULES: readonly Rule[] = [
   { table: 'social_drafts', where: 'created_at < ?', bind: (now) => now - 180 * DAY },
   // 站内通知留 180 天；推送投递记录随外键级联删除。
   { table: 'in_app_notifications', where: 'created_at < ?', bind: (now) => now - 180 * DAY },
+  // 信号采集：没选中的标题留 30 天（去重只看近两天），选中的长期保留。
+  { table: 'board_signal_items', where: "stage != 'signal' AND found_at < ?", bind: (now) => now - 30 * DAY },
   // 访问与爬虫计数留 365 天（后台趋势最多看 90 天）。
   { table: 'web_visit_events', where: 'visit_date < ?', bind: (now) => cstDate(now - 365 * DAY) },
   { table: 'crawler_visit_events', where: 'visit_date < ?', bind: (now) => cstDate(now - 365 * DAY) },

@@ -137,7 +137,7 @@ function xmlValue(item: string, tag: string): string {
   return match ? decodeXml(match[1] ?? '') : ''
 }
 
-export function parseSyndicationFeed(xml: string): Array<{
+export function parseSyndicationFeed(xml: string, limit = 20): Array<{
   id: string
   title: string
   summary: string
@@ -145,7 +145,7 @@ export function parseSyndicationFeed(xml: string): Array<{
   occurredAt: number
 }> {
   const rss = [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/giu)]
-    .slice(0, 20)
+    .slice(0, limit)
     .flatMap((match) => {
     const item = match[1] ?? ''
     const title = xmlValue(item, 'title')
@@ -158,7 +158,7 @@ export function parseSyndicationFeed(xml: string): Array<{
       : []
   })
   const atom = [...xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/giu)]
-    .slice(0, 20)
+    .slice(0, limit)
     .flatMap((match) => {
       const item = match[1] ?? ''
       const title = xmlValue(item, 'title')

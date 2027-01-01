@@ -88,8 +88,9 @@ async function workersAi(
   messages: readonly ChatMessage[],
   maxTokens: number,
   temperature: number,
+  model: string,
 ): Promise<AiProviderResult> {
-  const output = await env.AI.run(WORKERS_AI_MODEL, {
+  const output = await env.AI.run(model as typeof WORKERS_AI_MODEL, {
     messages: [...messages],
     max_completion_tokens: maxTokens,
     temperature,
@@ -101,7 +102,7 @@ async function workersAi(
     console.warn(JSON.stringify({
       event: 'ai.empty_output',
       provider: 'cloudflare-workers-ai',
-      model: WORKERS_AI_MODEL,
+      model,
       ...emptyOutputMetadata(output),
     }))
     throw new Error('Workers AI returned empty content')
@@ -109,7 +110,7 @@ async function workersAi(
   return {
     content,
     provider: 'cloudflare-workers-ai',
-    model: WORKERS_AI_MODEL,
+    model,
     fallback_used: false,
     token_usage: tokenUsageFrom(output),
   }
@@ -163,6 +164,7 @@ export async function invokeAi(
     prompt: string
     maxTokens?: number
     temperature?: number
+    model?: string
   }>,
 ): Promise<AiProviderResult> {
   const messages: readonly ChatMessage[] = [
@@ -171,13 +173,14 @@ export async function invokeAi(
   ]
   const maxTokens = input.maxTokens ?? 700
   const temperature = input.temperature ?? 0.2
+  const model = input.model ?? WORKERS_AI_MODEL
   try {
-    return await workersAi(env, messages, maxTokens, temperature)
+    return await workersAi(env, messages, maxTokens, temperature, model)
   } catch (primaryError) {
     console.warn(JSON.stringify({
       event: 'ai.primary_failed',
       provider: 'cloudflare-workers-ai',
-      model: WORKERS_AI_MODEL,
+      model,
       error:
         primaryError instanceof Error ? primaryError.message : String(primaryError),
     }))

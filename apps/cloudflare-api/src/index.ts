@@ -20,6 +20,7 @@ import { handleBotPresetRoute } from './bot-preset'
 import { handleBollScanRoute, runTelegramMarketCron } from './boll-scan'
 import { handleCryptoMarketRoute } from './crypto-market'
 import { handleIndustryChainRoute, refreshChainReturns } from './industry-chain'
+import { runBoardSignals } from './board-signals'
 import { handleIndustryBoardRoute, refreshBoardIndices } from './industry-board'
 import { handleIndustryNewsRoute, refreshIndustryNews } from './industry-news'
 import { handleEconRoute, refreshEconCalendar, runEconReminderScan } from './econ'
@@ -238,7 +239,8 @@ export default {
     ctx: ExecutionContext,
   ): Promise<void> {
     if (controller.cron === '2,17,32,47 * * * *') {
-      ctx.waitUntil(refreshIndustryNews(env.DB, controller.scheduledTime))
+      ctx.waitUntil(refreshIndustryNews(env.DB, controller.scheduledTime)
+        .finally(() => runBoardSignals(env, controller.scheduledTime)))
       return
     }
     const minute = new Date(controller.scheduledTime).getUTCMinutes()

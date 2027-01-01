@@ -18,6 +18,7 @@ Worker 和 D1 中。
 | 港股看板 | 新浪港股列表（成交额前 900 只） | D1 最近成功快照 | 开盘前成交额清零时沿用上一份快照 |
 | 产业链看板内容 | `scripts/import-industry-board.mjs` 导入 D1 | 重新导入上一份数据包 | 研究数据不进仓库；股价、市值、涨跌在读取时换成最新 |
 | 行业和主题涨跌 | 申万一级行业指数（swsresearch）、中证主题指数（中证官网）、国证主题指数（新浪） | D1 上一次结果 | 交易日 16 点后分批更新；数字资产、AI 生物制药没有指数，取所含公司中位数 |
+| 产业链信号采集（试跑，不对外显示） | 东方财富公告、港交所公告、Google News、站内快讯 | 单个来源失败不影响其他来源 | 每 15 分钟一轮；Workers AI 初筛加复核，写入 `board_signal_items` |
 | 个股所在产业 | `scripts/import-industry-chains.mjs` 导入 D1 | `--activate <版本>` 切回旧版 | 只用于个股页「所在产业链」 |
 | 产业链近 1 月/近 1 年 | Yahoo Finance spark（按公司批量） | D1 上一次结果 | 三地收盘后分批更新 |
 | A 股 K 线 | Yahoo Finance 沪深映射 | Yahoo Finance query2 | Worker 侧避免引入仅适合常驻 Python 的 AKShare |
