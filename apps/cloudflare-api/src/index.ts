@@ -20,7 +20,7 @@ import { handleBotPresetRoute } from './bot-preset'
 import { handleBollScanRoute, runTelegramMarketCron } from './boll-scan'
 import { handleCryptoMarketRoute } from './crypto-market'
 import { handleIndustryChainRoute, refreshChainReturns } from './industry-chain'
-import { handleIndustryResearchRoute } from './industry-research'
+import { handleIndustryBoardRoute, refreshBoardIndices } from './industry-board'
 import { handleIndustryNewsRoute, refreshIndustryNews } from './industry-news'
 import { handleEconRoute, refreshEconCalendar, runEconReminderScan } from './econ'
 import { handleChanAnalysisRoute } from './chan-analysis'
@@ -171,7 +171,7 @@ export default {
         (await handleCryptoMarketRoute(request, requestId)) ??
         (await handleIndustryNewsRoute(request, env, requestId)) ??
         (await handleIndustryChainRoute(request, env, requestId)) ??
-        (await handleIndustryResearchRoute(request, env, requestId)) ??
+        (await handleIndustryBoardRoute(request, env, requestId)) ??
         (await handleEconRoute(request, env, requestId)) ??
         (await handleOverviewRoute(request, env, requestId)) ??
         (await handleMarketHomeRoute(request, env, requestId)) ??
@@ -278,6 +278,7 @@ export default {
         ]
     if (minute % 10 === 0) {
       tasks.push({ name: 'chain_returns', promise: refreshChainReturns(env, controller.scheduledTime) })
+      tasks.push({ name: 'board_indices', promise: refreshBoardIndices(env, controller.scheduledTime) })
     }
     tasks.push({ name: 'telegram_webhook', promise: ensureTelegramWebhook(env) })
     tasks.push({

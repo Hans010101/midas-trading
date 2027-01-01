@@ -1,5 +1,7 @@
 import type { MetadataRoute } from 'next'
 
+import { hrefOf } from '@/components/industry-board/route'
+import { SECTORS } from '@/components/industry-board/sectors'
 import { ACADEMY_ARTICLES, ACADEMY_STAGES } from '@/content/academy/manifest'
 import { DETAIL_MARKETS, DETAIL_SYMBOLS } from '@/lib/seo/detail-symbols'
 import { ARTICLE_DATES } from '@/lib/seo/article-dates'
@@ -38,6 +40,10 @@ const STATIC_PAGES: Array<[path: string, priority: number]> = [
   ['/chain/signals', 0.7],
   ['/chain/earnings', 0.7],
   ['/chain/nodes', 0.6],
+  ...SECTORS.flatMap(({ name, items }): [string, number][] => [
+    ...(items.length > 1 ? [[hrefOf({ name: 'sector', key: name }), 0.6] as [string, number]] : []),
+    ...items.map((key): [string, number] => [hrefOf({ name: 'item', key }), 0.6]),
+  ]),
   ['/calendar', 0.6],
   ['/news', 0.8],
   ['/about', 0.5],

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import type { ChainCompanyDetail, ChainDetail, ChainMap, ChainSearchHit } from '../../../packages/shared/src'
+import type { ChainCompanyDetail } from '../../../packages/shared/src'
 import { changeSince, handleIndustryChainRoute, refreshChainReturns, type ChainSnapshot } from '../src/industry-chain'
 import { refreshMarketBoard } from '../src/market-home'
 
@@ -65,32 +65,12 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 it('reports the feature as unavailable until a snapshot is imported', async () => {
-  await expect(get('')).rejects.toMatchObject({ status: 503 })
+  await expect(get('/company/cn/600002')).rejects.toMatchObject({ status: 503 })
 })
 
-it('averages mainland constituents and falls back to every market only without them', async () => {
-  await storeSnapshot(1, snapshot)
-  await storeBoard('cn', [['600001', '甲矿', 2], ['600002', '乙车', -1]])
-  await storeBoard('us', [['1ORE', 'Ore Inc', 30]])
-  const map = await get<ChainMap>('')
-  expect(map.links).toEqual([{ from: 'ore', to: 'car' }])
-  expect(map.chains.map(({ key, today, month, companyCount, segmentCount, bottleneckCount }) =>
-    ({ key, today, month, companyCount, segmentCount, bottleneckCount }))).toEqual([
-    { key: 'ore', today: 0.5, month: null, companyCount: 3, segmentCount: 1, bottleneckCount: 1 },
-    { key: 'car', today: -1, month: null, companyCount: 2, segmentCount: 2, bottleneckCount: 0 },
-    { key: 'coin', today: 30, month: null, companyCount: 1, segmentCount: 1, bottleneckCount: 0 },
-  ])
-})
-
-it('serves chain and company details, and picks up new quotes and versions', async () => {
+it('serves company details, and picks up new quotes and versions', async () => {
   await storeSnapshot(1, snapshot)
   await storeBoard('cn', [['600002', '乙车', -1]])
-  const detail = await get<ChainDetail>('/car')
-  expect(detail).toMatchObject({ groupName: { name: '整机' }, outlook: '销量 +5%', related: [{ key: 'ore', label: '钢材' }] })
-  expect(detail.segments[1]?.companies).toEqual([
-    { market: 'cn', symbol: '600002', name: '乙车', today: -1 },
-    { market: 'hk', symbol: '01234', name: '丙港', today: null },
-  ])
   const company = await get<ChainCompanyDetail>('/company/cn/600002')
   expect(company).toMatchObject({ name: '乙车', lastPrice: 10, today: -1 })
   expect(company.positions.map(({ key, segment, index }) => [key, segment, index]))
@@ -99,45 +79,14 @@ it('serves chain and company details, and picks up new quotes and versions', asy
   await storeBoard('cn', [['600002', '乙车', 4]], 2)
   expect((await get<ChainCompanyDetail>('/company/cn/600002')).today).toBe(4)
   await storeSnapshot(2, { ...snapshot, chains: snapshot.chains.slice(0, 1), links: [] })
-  expect((await get<ChainMap>('')).chains).toHaveLength(1)
-  await expect(get('/car')).rejects.toMatchObject({ status: 404 })
+  expect((await get<ChainCompanyDetail>('/company/cn/600002')).positions).toHaveLength(1)
   await expect(get('/company/cn/999999')).rejects.toMatchObject({ status: 404 })
-})
-
-it('resolves teardown parts to segments, across chains, and accepts snapshots without them', async () => {
-  await storeSnapshot(1, snapshot)
-  expect((await get<ChainMap>('')).teardowns).toEqual([])
-  expect((await get<ChainDetail>('/car')).teardown).toEqual([])
-  await storeSnapshot(2, { ...snapshot, teardowns: { car: [
-    { part: 'frame', chain: 'ore', segment: '采选' },
-    { part: 'body', chain: 'car', segment: '总装' },
-    { part: 'gone', chain: 'car', segment: '已改名' },
-  ] } })
-  await storeBoard('cn', [['600001', '甲矿', 2], ['600002', '乙车', -1]])
-  await storeBoard('hk', [['01234', '丙港', 9]])
-  expect((await get<ChainMap>('')).teardowns).toEqual(['car'])
-  expect((await get<ChainDetail>('/car')).teardown).toEqual([
-    { part: 'frame', key: 'ore', name: '示例矿业', nameEn: 'Sample Ore', segment: '采选', index: 0, today: 0.5 },
-    { part: 'body', key: 'car', name: '示例整车', nameEn: 'Sample Car', segment: '总装', index: 1, today: -1 },
-  ])
-  expect((await get<ChainDetail>('/ore')).teardown).toEqual([])
-})
-
-it('searches companies, codes, chains and segments with exact matches first', async () => {
-  await storeSnapshot(1, snapshot)
-  const search = (query: string) => get<ChainSearchHit[]>(`/search?q=${encodeURIComponent(query)}`)
-  expect((await search('矿')).map((hit) => hit.type)).toEqual(['segment', 'chain', 'company'])
-  expect((await search('矿石加工'))[0]).toMatchObject({ type: 'segment', key: 'car', index: 0 })
-  expect(await search('01234')).toEqual([{ type: 'company', market: 'hk', symbol: '01234', name: '丙港' }])
-  expect((await search('sample car'))[0]).toMatchObject({ type: 'chain', key: 'car' })
-  expect(await search('不存在')).toEqual([])
-  await expect(search(' ')).rejects.toMatchObject({ status: 422 })
 })
 
 it('leaves other routes alone and rejects writes', async () => {
   const call = (path: string, method = 'GET') => handleIndustryChainRoute(new Request(`https://api.test${path}`, { method }), env, 'test')
   expect(await call('/api/v1/industry/news')).toBeNull()
-  expect((await call('/api/v1/industry/chains', 'POST'))?.status).toBe(405)
+  expect((await call('/api/v1/industry/chains/company/cn/600001', 'POST'))?.status).toBe(405)
 })
 
 it('measures a change from the last close on or before the target day', () => {
@@ -167,11 +116,11 @@ it('fills new companies at once, then refreshes only after every market has clos
   const daytime = QUIET - 16 * 3_600_000
   down = true
   await refreshChainReturns(env, daytime)
-  expect((await get<ChainMap>('')).chains[0]?.month).toBeNull()
+  expect((await get<ChainCompanyDetail>('/company/cn/600001')).month).toBeNull()
   down = false
   await refreshChainReturns(env, daytime)
   expect(requested[0]?.sort()).toEqual(['1234.HK', '1ORE', '600001.SS', '600002.SS'])
-  expect((await get<ChainMap>('')).chains[0]).toMatchObject({ month: 25, year: 100 })
+  expect(await get<ChainCompanyDetail>('/company/cn/600001')).toMatchObject({ month: 25, year: 100 })
   expect(await get<ChainCompanyDetail>('/company/hk/01234')).toMatchObject({ month: null, year: null })
   await refreshChainReturns(env, daytime + 13 * 3_600_000 - 1)
   expect(requested).toHaveLength(1)

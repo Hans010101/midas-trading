@@ -1,17 +1,11 @@
 import type {
-  ChainCompany,
   ChainCompanyDetail,
-  ChainDetail,
-  ChainMap,
   ChainMarket,
   ChainName,
-  ChainPart,
   ChainReturns,
-  ChainSearchHit,
   ChainStage,
-  ChainSummary,
 } from '../../../packages/shared/src'
-import { fetchDailyCloses, isUnadjusted } from './daily-closes'
+import { fetchDailyCloses, isUnadjusted, type DailyCloses } from './daily-closes'
 import { HttpError, jsonResponse } from './http'
 import { fillLatestClose, yahooSymbol, type YahooSession } from './market'
 import type { BoardSnapshot } from './market-home'
@@ -48,49 +42,15 @@ export type Loaded = Readonly<{
   signature: string
   snapshot: ChainSnapshot
   companies: Map<string, Company>
-  summaries: Map<string, ChainSummary>
 }>
 
 const DAY = 86_400_000
-const BOTTLENECK_SCORE = 20
 const RETURNS_BATCH = 20
 const RETURNS_PER_RUN = 100
 const DAILY_CONCURRENCY = 4
 const RETURNS_KEEP = 7 * DAY
-const SEARCH_LIMIT = 30
 
 let cached: Loaded | null = null
-
-export function average(values: (number | null)[]): number | null {
-  const known = values.filter((value) => value !== null)
-  return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null
-}
-
-/** 三地交易时段不同，涨跌只按 A 股平均；没有 A 股才用全部公司。 */
-export function comparable(ids: string[], companies: Map<string, Company>) {
-  const members = [...new Set(ids)].flatMap((id) => companies.get(id) ?? [])
-  const mainland = members.filter((company) => company.market === 'cn')
-  return { members, basis: mainland.length ? mainland : members }
-}
-
-function summarize(
-  chain: ChainSnapshot['chains'][number],
-  companies: Map<string, Company>,
-): ChainSummary {
-  const { members, basis } = comparable(chain.segments.flatMap((segment) => segment.companies), companies)
-  return {
-    key: chain.key,
-    name: chain.name,
-    nameEn: chain.nameEn,
-    group: chain.group,
-    today: average(basis.map((company) => company.today)),
-    month: average(basis.map((company) => company.month)),
-    year: average(basis.map((company) => company.year)),
-    segmentCount: chain.segments.length,
-    companyCount: members.length,
-    bottleneckCount: chain.segments.filter((segment) => (segment.score ?? 0) >= BOTTLENECK_SCORE).length,
-  }
-}
 
 /** 结构、行情、区间涨跌任一更新才重新读取整份数据，其余请求只查三个版本号。 */
 export async function load(env: Env): Promise<Loaded> {
@@ -138,54 +98,8 @@ export async function load(env: Env): Promise<Loaded> {
     const company = companies.get(row.company_id)
     if (company) Object.assign(company, { month: row.month_pct, year: row.year_pct })
   }
-  const summaries = new Map(snapshot.chains.map((chain) => [chain.key, summarize(chain, companies)]))
-  cached = { signature, snapshot, companies, summaries }
+  cached = { signature, snapshot, companies }
   return cached
-}
-
-function chainMap({ snapshot, summaries }: Loaded): ChainMap {
-  return {
-    groups: snapshot.groups,
-    chains: [...summaries.values()],
-    links: snapshot.links.map(({ from, to }) => ({ from, to })),
-    teardowns: Object.keys(snapshot.teardowns ?? {}),
-  }
-}
-
-function chainDetail({ snapshot, companies, summaries }: Loaded, key: string): ChainDetail | null {
-  const chain = snapshot.chains.find((item) => item.key === key)
-  const summary = summaries.get(key)
-  const groupName = snapshot.groups[chain?.group ?? -1]
-  if (!chain || !summary || !groupName) return null
-  return {
-    ...summary,
-    groupName,
-    outlook: chain.outlook,
-    segments: chain.segments.map((segment) => ({
-      ...segment,
-      companies: segment.companies.flatMap((id): ChainCompany[] => {
-        const company = companies.get(id)
-        return company
-          ? [{ market: company.market, symbol: company.symbol, name: company.name, today: company.today }]
-          : []
-      }),
-    })),
-    related: snapshot.links.flatMap(({ from, to, label }) => {
-      const other = summaries.get(from === key ? to : to === key ? from : '')
-      return other ? [{ key: other.key, name: other.name, nameEn: other.nameEn, label }] : []
-    }),
-    teardown: (snapshot.teardowns?.[key] ?? []).flatMap(({ part, chain: target, segment: name }): ChainPart[] => {
-      const owner = snapshot.chains.find((item) => item.key === target)
-      const index = owner?.segments.findIndex((segment) => segment.name === name) ?? -1
-      const segment = owner?.segments[index]
-      if (!owner || !segment) return []
-      const { basis } = comparable(segment.companies, companies)
-      return [{
-        part, key: owner.key, name: owner.name, nameEn: owner.nameEn, segment: name, index,
-        today: average(basis.map((company) => company.today)),
-      }]
-    }),
-  }
 }
 
 function companyDetail({ snapshot, companies }: Loaded, id: string): ChainCompanyDetail | null {
@@ -201,69 +115,22 @@ function companyDetail({ snapshot, companies }: Loaded, id: string): ChainCompan
   }
 }
 
-function search({ snapshot, companies }: Loaded, query: string, limit: number): ChainSearchHit[] {
-  const text = query.toLowerCase()
-  const ranked: [rank: number, hit: ChainSearchHit][] = []
-  const rank = (...names: string[]) => {
-    const lower = names.map((name) => name.toLowerCase())
-    if (lower.includes(text)) return 0
-    if (lower.some((name) => name.startsWith(text))) return 1
-    return lower.some((name) => name.includes(text)) ? 2 : null
-  }
-  for (const chain of snapshot.chains) {
-    const { key, name, nameEn } = chain
-    const found = rank(name, nameEn)
-    if (found !== null) ranked.push([found, { type: 'chain', key, name, nameEn }])
-  }
-  for (const { market, symbol, name } of companies.values()) {
-    const code = symbol.toLowerCase()
-    const found = code === text ? 0 : code.startsWith(text) ? 1 : rank(name)
-    if (found !== null) ranked.push([found, { type: 'company', market, symbol, name }])
-  }
-  for (const chain of snapshot.chains) {
-    const { key, name, nameEn } = chain
-    chain.segments.forEach((segment, index) => {
-      const found = rank(segment.name)
-      if (found !== null) {
-        ranked.push([found, { type: 'segment', key, name, nameEn, stage: segment.stage, segment: segment.name, index }])
-      }
-    })
-  }
-  return ranked.sort((left, right) => left[0] - right[0]).slice(0, limit).map(([, hit]) => hit)
-}
-
 export async function handleIndustryChainRoute(
   request: Request,
   env: Env,
   requestId: string,
 ): Promise<Response | null> {
-  const url = new URL(request.url)
-  const route = /^\/api\/v1\/industry\/chains(?:\/(search|company\/(cn|hk|us|gl)\/([A-Za-z0-9.-]{1,12})|[a-z0-9-]{1,40}))?$/u
-    .exec(url.pathname)
+  const route = /^\/api\/v1\/industry\/chains\/company\/(cn|hk|us|gl)\/([A-Za-z0-9.-]{1,12})$/u
+    .exec(new URL(request.url).pathname)
   if (!route) return null
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ detail: 'Method not allowed' }, 405, requestId)
   }
-  const [, target, market, symbol] = route
-  const respond = (body: unknown) => {
-    const response = jsonResponse(body, 200, requestId, request.method)
-    response.headers.set('cache-control', 'public, max-age=30, s-maxage=120')
-    return response
-  }
-  if (target === 'search') {
-    const query = (url.searchParams.get('q') ?? '').trim()
-    const limit = Number(url.searchParams.get('limit') ?? SEARCH_LIMIT)
-    if (!query || query.length > 32) throw new HttpError(422, 'q 格式无效')
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > SEARCH_LIMIT) throw new HttpError(422, 'limit 格式无效')
-    return respond(search(await load(env), query, limit))
-  }
-  const loaded = await load(env)
-  if (!target) return respond(chainMap(loaded))
-  const body = symbol
-    ? companyDetail(loaded, `${market}${symbol.toUpperCase()}`)
-    : chainDetail(loaded, target)
-  if (!body) throw new HttpError(404, symbol ? '该公司不在产业链中' : '产业链不存在')
-  return respond(body)
+  const body = companyDetail(await load(env), `${route[1]}${route[2]!.toUpperCase()}`)
+  if (!body) throw new HttpError(404, '该公司不在产业链中')
+  const response = jsonResponse(body, 200, requestId, request.method)
+  response.headers.set('cache-control', 'public, max-age=30, s-maxage=120')
+  return response
 }
 
 type SparkResponse = {
@@ -306,6 +173,13 @@ async function fetchSpark(symbols: string[]) {
   const series = new Map((payload.spark?.result ?? []).map((item) => [item.symbol, item.response?.[0]]))
   if (series.size === 0) throw new Error('empty response')
   return series
+}
+
+/** 海外公司的日收盘价。 */
+export async function fetchCloses(symbol: string): Promise<DailyCloses> {
+  const item = (await fetchSpark([symbol])).get(symbol)
+  const times = item?.timestamp ?? []
+  return { times, closes: fillLatestClose(times, item?.indicators?.quote?.[0]?.close ?? [], item?.meta) }
 }
 
 /** complete 为 false 表示行情源没有给全，调用方应保留已有的值。 */

@@ -9,7 +9,7 @@
  *  A. 品种搜索:useSymbolSearch → /api/v1/market/symbols 四市场模糊匹配(★含 hk)· 按市场分组。
  *     · 选中(Enter/点击)→ 跳详情页 *-preview?symbol=(零 [id] · crypto 无 name · cn/us/hk 带 name);
  *     · 次级「加自选」(右侧 + 按钮 · stopPropagation 不触发跳转)→ POST /watchlist(复用 useAddToWatchlist)。
- *  A2. 产业链搜索:useChainSearch → 产业 / 环节 / 公司所在产业链。
+ *  A2. 产业链搜索:useChainSearch → 行业 / 环节 / 公司档案。
  *  B. 功能页快速跳转(静态组 · ★不含训练营,系统性学习不适合快速跳)。
  *  C. 空闲态(无输入)→ 显示用户自选(GET /watchlist + 涨跌幅)· 选中跳详情;未登录/空仅显功能页。
  *
@@ -38,7 +38,7 @@ import { useWatchlistQuotes } from '@/hooks/use-watchlist-quotes'
 import { WatchlistApiError } from '@/lib/api/watchlist'
 import { FUNC_PAGES, MARKET_ORDER, symbolHref } from '@/lib/command-palette-nav'
 import { MARKET_LABEL, formatPct } from '@/lib/format-money'
-import { searchHitHref, stageLabel } from '@/lib/industry-chain'
+import { hrefOf } from '@/components/industry-board/route'
 import { cn } from '@/lib/utils'
 import type { Market, SymbolMeta } from '@midas/shared'
 
@@ -215,22 +215,22 @@ export function CommandPalette({ open, onOpenChange }: Props) {
             )
           })}
 
-        {/* 产业链:产业、环节直达;公司打开「所在产业链」侧栏 */}
+        {/* 产业链:行业、环节、公司档案直达 */}
         {!showIdle && chainHits.length > 0 && (
           <CommandGroup heading="产业链">
             {chainHits.map((hit) => {
-              const href = searchHitHref(hit)
-              const label = hit.type === 'segment' ? hit.segment : hit.name
+              const href = hrefOf(hit.type === 'item' ? { name: 'item', key: hit.key }
+                : hit.type === 'segment' ? { name: 'segment', id: hit.id } : { name: 'company', code: hit.code })
               return (
                 <CommandItem
                   key={href}
-                  value={`chain ${label} ${hit.type === 'company' ? hit.symbol : `${hit.name} ${hit.nameEn}`}`}
+                  value={`chain ${hit.name} ${href}`}
                   onSelect={() => go(href)}
                   className="flex items-center justify-between gap-2"
                 >
-                  <span className="truncate text-sm text-foreground">{label}</span>
+                  <span className="truncate text-sm text-foreground">{hit.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {hit.type === 'company' ? '所在产业链' : hit.type === 'chain' ? '产业' : `${hit.name} · ${stageLabel(hit.stage, 'zh')}`}
+                    {hit.type === 'company' ? '产业链公司' : hit.type === 'item' ? '行业 / 主题' : `${hit.item} · 环节`}
                   </span>
                 </CommandItem>
               )

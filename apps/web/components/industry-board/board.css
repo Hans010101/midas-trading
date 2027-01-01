@@ -1,0 +1,42 @@
+/* 产业链看板的配色与字体，和 Muse「产业链追踪」一致；只在看板范围内生效，不受全站红绿偏好和深色模式影响。 */
+.industry-board {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #F9F7F2;
+  --surface-hover: #F1EDE4;
+  --text: #1A1A1A;
+  --dim: #6B6660;
+  --border: #EFEAE0;
+  --accent: #C8102E;
+  --data: #2B5FC7;
+  --data-light: #A9C1EE;
+  --data-bg: #E2EBFB;
+  --up: #1A7540;
+  --down: #CC2B2B;
+  --warn: #8A6508;
+  --p1-bg: #E3F4EA;
+  --p1-text: #1A7540;
+  --p2-bg: #F7F0DE;
+  --down-bg: #FDECEC;
+  --chip: #F1EDE4;
+  --line: #E9E4DA;
+  --light: #CFC6B6;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.industry-board :is(h1, h2, h3) { font-family: inherit; }
+
+.industry-board .num {
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.industry-board input:is(:focus, :focus-visible) { outline: 2px solid var(--accent) !important; outline-offset: -1px !important; box-shadow: none !important; }
+.industry-board [role="search"] input:is(:focus, :focus-visible) { outline: none !important; border: 0 !important; }
+
+/* 手机点按区域至少 32px 高。 */
+:where(.industry-board) :where(button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"])) { min-height: 2rem; }
