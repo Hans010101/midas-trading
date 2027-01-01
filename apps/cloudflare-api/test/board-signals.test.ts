@@ -32,13 +32,18 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   vi.stubGlobal('fetch', async (input: string) => {
     urls.push(String(input))
-    if (input.includes('eastmoney')) return Response.json({ data: { total_hits: 2, list: [
+    if (input.includes('np-anotice')) return Response.json({ data: { total_hits: 2, list: [
       { art_code: 'AN1', title: '甲矿:关于签订重大合同（大订单）的公告', display_time: '2026-12-31 08:00:00:000', codes: [{ stock_code: '600001' }] },
       { art_code: 'AN2', title: '甲矿:股东大会法律意见书', display_time: '2026-12-31 08:00:00:000', codes: [{ stock_code: '600001' }] },
     ] } })
     if (input.includes('hkexnews')) return new Response('', { status: 403 })
+    if (/trendforce|digitimes|koreaherald|businesskorea/u.test(input)) return new Response('', { status: 404 })
     if (newsStatus !== 200) return new Response('', { status: newsStatus })
-    return new Response(rss(input.includes('Acme') ? 'Acme opens new plant - Reuters' : '甲矿主力资金净流入 - 某网'))
+    if (input.includes('np-listapi')) return Response.json({ code: 1, data: { list: [
+      { Art_Title: '甲矿主力资金净流入1亿元', Art_Url: 'http://finance.eastmoney.com/a/1.html', Art_ShowTime: '2026-12-31 08:30:00' },
+      { Art_Title: '有色板块走强', Art_Url: 'http://finance.eastmoney.com/a/2.html', Art_ShowTime: '2026-12-31 08:30:00' },
+    ] } })
+    return new Response(rss('Acme opens new plant'))
   })
   await env.DB.batch([
     env.DB.prepare('DELETE FROM industry_research'), env.DB.prepare('DELETE FROM board_signal_items'), env.DB.prepare('DELETE FROM industry_feed_snapshots'),
@@ -58,16 +63,16 @@ it('collects, filters and judges once, and never repeats a recorded title', asyn
     { code: 'ACME', source: '新闻', title: 'Acme opens new plant', stage: 'skipped', attempts: 0, event: null },
   ])
   const review = prompts.find(({ model }) => model.includes('qwen'))!
-  expect(review.text).toContain('甲矿（重点标的）')
+  expect(review.text).toContain('甲矿 600001（重点标的）')
   expect(review.text).toContain('关键假设：锗涨价')
   const state = JSON.parse((await env.DB.prepare("SELECT data_json FROM industry_research WHERE key = 'live:signal_scan'").first<{ data_json: string }>())!.data_json) as ScanState
-  expect(state.sources).toMatchObject({ a_notices: { ok: true, found: 1 }, hk_notices: { ok: false, error: 'HTTP 403' }, wires: { ok: true, found: 1 }, news: { ok: true, found: 1 } })
+  expect(state.sources).toMatchObject({ a_notices: { ok: true, found: 1 }, hk_notices: { ok: false, error: 'HTTP 403' }, wires: { ok: true, found: 1 }, news: { ok: true, found: 1 }, trade: { ok: false, error: 'HTTP 404' } })
 
   const calls = prompts.length
   urls = []
   await runBoardSignals(testEnv(), NOW + HOUR / 4)
   expect(prompts.length).toBe(calls)
-  expect(urls.some((url) => url.includes('news.google'))).toBe(false)
+  expect(urls.some((url) => /np-listapi|yahoo/u.test(url))).toBe(false)
 })
 
 it('stops asking for news when refused and retries a failed judgement a limited number of times', async () => {
@@ -76,7 +81,7 @@ it('stops asking for news when refused and retries a failed judgement a limited 
   for (let turn = 0; turn < 3; turn += 1) {
     urls = []
     await runBoardSignals(testEnv(), NOW + turn * HOUR / 4)
-    expect(urls.filter((url) => url.includes('news.google'))).toHaveLength(1)
+    expect(urls.filter((url) => /np-listapi|yahoo/u.test(url))).toHaveLength(1)
   }
   expect((await rows()).map(({ stage, attempts }) => [stage, attempts])).toEqual([['failed', 3], ['failed', 3]])
 })
@@ -87,13 +92,15 @@ it('drops market noise and routine filings but keeps business events', () => {
   expect(['关于签订日常经营重大合同的公告', '2026年年度业绩预告', '自願公告 新藥獲批臨床'].every(keepNotice)).toBe(true)
   expect(['2026年第三次临时股东会决议公告', '关于为子公司提供担保的公告', '收购事项之法律意见书'].some(keepNotice)).toBe(false)
   expect(mentions('三星向苹果提价三成', '三星电子')).toBe(true)
-  expect(mentions('a good strategy for 2027', 'Strategy')).toBe(true)
+  expect(mentions('英伟达拟向三星电机投资', '三星电子')).toBe(false)
+  expect(mentions('ICE农产品期货多数下跌', '农产品')).toBe(false)
+  expect(mentions('农产品：签订重大合同', '农产品')).toBe(true)
   expect(mentions('BlockFi news', 'Block')).toBe(false)
   expect(itemId('A', '甲矿：签订 合同！')).toBe(itemId('A', '甲矿:签订合同'))
 })
 
 it('checks key companies more often and takes the most overdue first', () => {
-  const company = (code: string, key: boolean) => ({ code, name: code, listing: '', key })
+  const company = (code: string, key: boolean) => ({ code, name: code, listing: 'usX', key })
   const list = [company('rest', false), company('key', true), company('fresh', true)]
   expect(dueForNews(list, { rest: NOW - 25 * HOUR, key: NOW - 4 * HOUR, fresh: NOW - HOUR }, NOW).map(({ code }) => code)).toEqual(['key', 'rest'])
   expect(dueForNews(list, { rest: NOW - 23 * HOUR, key: NOW, fresh: NOW }, NOW)).toEqual([])

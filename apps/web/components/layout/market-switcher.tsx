@@ -138,6 +138,17 @@ export function MarketSwitcher({ className }: { className?: string }) {
       ))}
       <span className="mx-1 h-4 w-px self-center bg-paper" aria-hidden />
       <Link
+        href="/watchlist"
+        className={cn(
+          'whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors',
+          onWatchlist
+            ? 'bg-midas-red text-primary-foreground'
+            : 'text-muted-foreground hover:bg-midas-red-glow hover:text-foreground',
+        )}
+      >
+        {t('watchlist')}
+      </Link>
+      <Link
         ref={onChain ? currentLink : undefined}
         href="/chain"
         aria-current={onChain ? 'page' : undefined}
@@ -149,17 +160,6 @@ export function MarketSwitcher({ className }: { className?: string }) {
         )}
       >
         {t('chain')}
-      </Link>
-      <Link
-        href="/watchlist"
-        className={cn(
-          'whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors',
-          onWatchlist
-            ? 'bg-midas-red text-primary-foreground'
-            : 'text-muted-foreground hover:bg-midas-red-glow hover:text-foreground',
-        )}
-      >
-        {t('watchlist')}
       </Link>
       {/* 方案乙:研究室默认落 AI 沙盘助手(/lab 回测 URL 不动不破书签)*/}
       <Link

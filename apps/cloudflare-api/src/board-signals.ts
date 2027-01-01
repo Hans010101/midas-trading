@@ -47,12 +47,27 @@ export const itemId = (code: string, title: string) =>
   `${code}|${title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').slice(0, 80)}`
 
 // 新闻标题里更常用的叫法。
-const SHORT_NAMES: Record<string, string> = { 三星电子: '三星', SK海力士: '海力士', 美光科技: '美光' }
+const SHORT_NAMES: Record<string, string> = { SK海力士: '海力士' }
+// 名字是常用词，或会和关联公司混在一起的，单独写匹配规则。
+const PATTERNS: Record<string, RegExp> = {
+  农产品: /^农产品[:：(（]|000061/u,
+  太阳能: /^太阳能[:：(（]|000591/u,
+  三星电子: /三星(?!电机|電機|SDI|生物|重工|物产|人寿|证券|显示)/u,
+  比亚迪: /比亚迪(?!电子)/u,
+}
 
-// 公司名太宽，搜索时要带上相关产品。
-const SEARCH: Record<string, string> = { 三星电子: '三星 (DRAM OR NAND OR HBM OR 内存 OR 晶圆)' }
+// 海外公司在英文行业媒体里的名字；个股订阅里这些公司的新闻少。
+const ENGLISH: Record<string, RegExp> = {
+  三星电子: /Samsung(?! (SDI|Bio|C&T|Life|Heavy|Electro))/u, SK海力士: /SK hynix/iu, 美光: /Micron/u, 日月光投控: /\bASE\b/u,
+  东进世一化学: /Dongjin/u, 三菱电机: /Mitsubishi Electric/u, LG新能源: /LG Energy/u,
+}
+const TRADE_FEEDS = [
+  'https://www.digitimes.com/rss/daily.xml', 'https://www.koreaherald.com/rss/kh_Business', 'https://www.businesskorea.co.kr/rss/allArticle.xml',
+]
 
 export function mentions(title: string, name: string): boolean {
+  const pattern = PATTERNS[name]
+  if (pattern) return pattern.test(title)
   const short = SHORT_NAMES[name] ?? name
   if (/[\u4e00-\u9fff]/u.test(short)) return title.includes(short)
   const escaped = short.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
@@ -115,19 +130,34 @@ export async function fetchHkNotices(companies: readonly Company[]): Promise<Ite
   })
 }
 
-/** 单家公司的新闻；range 是搜索的时间条件，如 when:1d。 */
-export async function fetchNews({ code, name }: Company, range: string): Promise<Item[]> {
-  const local = /[\u4e00-\u9fff]/u.test(name) ? { hl: 'zh-CN', gl: 'CN', ceid: 'CN:zh-Hans' } : { hl: 'en-US', gl: 'US', ceid: 'US:en' }
-  const url = new URL('https://news.google.com/rss/search')
-  url.search = new URLSearchParams({ q: `${SEARCH[name] ?? `"${name}"`} ${range}`, ...local }).toString()
+/** 单家公司的新闻：A 股、港股取东方财富个股新闻，其余取雅虎财经个股订阅。 */
+export async function fetchNews({ code, name, listing }: Company): Promise<Item[]> {
+  const symbol = listing.slice(2)
+  const item = (title: string, url: string, publishedAt: number) => {
+    const clean = title.replace(/\s+/gu, ' ').trim()
+    return clean && URL.canParse(url) && Number.isFinite(publishedAt) && !isNewsNoise(clean)
+      ? [{ code, company: name, source: '新闻', title: clean, url, publishedAt }] : []
+  }
+  if (listing.startsWith('cn') || listing.startsWith('hk')) {
+    const market = listing.startsWith('hk') ? 116 : symbol.startsWith('6') ? 1 : 0
+    const url = new URL('https://np-listapi.eastmoney.com/comm/web/getListInfo')
+    url.search = new URLSearchParams({
+      client: 'web', biz: 'web_voice', mTypeAndCode: `${market}.${symbol}`, type: '1', pageSize: '50', pageIndex: '1', req_trace: 'midasnews',
+    }).toString()
+    const { code: status, data } = JSON.parse(await get(url.href)) as {
+      code: number; data?: { list?: { Art_Title: string; Art_Url: string; Art_ShowTime: string }[] } | null
+    }
+    if (status !== 1) throw new Error('unexpected response')
+    // 列表里混有大盘和同业新闻，只留标题点到这家公司的。
+    return (data?.list ?? []).filter(({ Art_Title }) => mentions(Art_Title, name))
+      .flatMap((row) => item(row.Art_Title, row.Art_Url.replace(/^http:/u, 'https:'), Date.parse(`${row.Art_ShowTime.replace(' ', 'T')}+08:00`)))
+  }
+  const url = new URL('https://feeds.finance.yahoo.com/rss/2.0/headline')
+  url.search = new URLSearchParams({ s: symbol, region: 'US', lang: 'en-US' }).toString()
   const body = await get(url.href)
   if (!body.includes('<rss')) throw new Error('unexpected response')
-  return parseSyndicationFeed(body, 100).flatMap((entry) => {
-    const title = entry.title.replace(/\s+/gu, ' ').trim()
-    const bare = title.replace(/ [-–] [^-–]{1,40}$/u, '')
-    return isNewsNoise(title) || !mentions(bare, name)
-      ? [] : [{ code, company: name, source: '新闻', title: bare, url: entry.link, publishedAt: entry.occurredAt }]
-  })
+  // 英文标题对不上中文名，交给模型按代码判断是不是说这家公司。
+  return parseSyndicationFeed(body, 40).flatMap((entry) => item(entry.title, entry.link, entry.occurredAt))
 }
 
 /** 站内已有的快讯，按公司名匹配。 */
@@ -137,6 +167,17 @@ async function wireItems(env: Env, companies: readonly Company[], since: number)
   return headlines.filter(({ title, occurredAt }) => occurredAt >= since && !isNewsNoise(title)).flatMap(({ title, link, occurredAt }) =>
     companies.filter(({ name }) => mentions(title, name))
       .map(({ code, name }) => ({ code, company: name, source: '快讯', title, url: link, publishedAt: occurredAt })))
+}
+
+/** 英文行业媒体，按公司名匹配；一家取不到不影响其他家。 */
+async function tradeItems(companies: readonly Company[]): Promise<Item[]> {
+  const feeds = await Promise.allSettled(TRADE_FEEDS.map(async (url) => parseSyndicationFeed(await get(url), 60)))
+  const entries = feeds.flatMap((feed) => feed.status === 'fulfilled' ? feed.value : [])
+  const failed = feeds.find((feed) => feed.status === 'rejected')
+  if (!entries.length) throw failed?.reason ?? new Error('no entries')
+  return entries.filter(({ title }) => !isNewsNoise(title)).flatMap(({ title, link, occurredAt }) =>
+    companies.filter(({ name }) => ENGLISH[name]?.test(title) || mentions(title, name))
+      .map(({ code, name }) => ({ code, company: name, source: '行业媒体', title, url: link, publishedAt: occurredAt })))
 }
 
 // ---------- 判断 ----------
@@ -152,7 +193,7 @@ export const SYSTEM = `你是产业链研究员，从一家公司的新闻和公
 不收：单纯的股价涨跌和资金流向、券商评级和目标价、行业综述和盘点、观点预测、人物采访、展会论坛、营销活动、社会责任、产品评测、常规治理事项、只是顺带提到这家公司的新闻、早就发生过的旧事。
 
 规则：
-- 同一件事只输出一条，index 选信息最全的那条标题。“已记录”里有的事不再输出。
+- 不同的事各输出一条；同一件事只输出一条，index 选数字最全的那条标题。“已记录”里有的事不再输出。
 - event 一句话写清谁做了什么和关键数字，60 字以内，简体中文；只能用标题里的信息，不补充、不推测。
 - importance：P1 直接验证或推翻关键假设、触发失效条件，或金额相对公司规模很大的订单、业绩大幅变动；P2 对公司或环节的供需、份额有实质影响；P3 相关但影响有限。拿不准就降一级。
 - direction 是对这家公司的影响。
@@ -168,6 +209,7 @@ export const REVIEW_SYSTEM = `你是产业链研究主管，复核助理从标�
 1. 是最近两三天新发生的具体事实，不是旧闻、旧财报、年度盘点、累计回顾、观点或预测。
 2. 直接说这家公司，不是别的公司的事；这家公司只是客户、供应商或持股方时，要对它自己有实质影响才留。
 3. 满足其一：直接关系到“关键假设”或“失效条件”；改变所在环节的供需、价格、份额或技术进度；订单、投资、业绩变动相对公司规模明显不小；新药进入下一期临床或拿到关键审批。
+下面几类直接留，不必和关键假设有关：首次披露的业绩预告、业绩快报或财报（收入或利润同比变动两成以上，或扭亏、转亏）；公司或高管被立案、处罚、警示；新药临床试验或上市申请获受理、获批。
 “重点标的”放宽：只要是新的具体进展（新客户、新合作开发、新产品、订单、认证、临床推进、回购增减持）就留。
 砍掉：大公司的小事（对它的规模来说微不足道的订单、投资、回购）、常规融资和发债、人事、产品发布会和营销、合作意向和框架、没有数字也没有明确进展的说法、与“已记录”重复或只是后续报道的。
 
@@ -180,12 +222,12 @@ export const REVIEW_SYSTEM = `你是产业链研究主管，复核助理从标�
 
 只输出 JSON：{"signals":[{"index":1,"category":"…","direction":"利好|利空|中性","importance":"P1|P2|P3","event":"…"}]}，没有就输出 {"signals":[]}。`
 
-export type Profile = { name: string; focus: boolean; segment: string; hypothesis: string; invalidation: string }
+export type Profile = { code: string; name: string; focus: boolean; segment: string; hypothesis: string; invalidation: string }
 export type Verdict = { index: number; category: string; direction: string; importance: string; event: string }
 
 export function judgePrompt(profile: Profile, known: readonly string[], items: readonly Pick<Item, 'title' | 'source' | 'publishedAt'>[]): string {
   return [
-    `公司：${profile.name}${profile.focus ? '（重点标的）' : ''}`, `所在环节：${profile.segment || '未分类'}`,
+    `公司：${profile.name} ${profile.code}${profile.focus ? '（重点标的）' : ''}`, `所在环节：${profile.segment || '未分类'}`,
     `关键假设：${profile.hypothesis || '无'}`, `失效条件：${profile.invalidation || '无'}`,
     `已记录：${known.length ? `\n${known.map((event) => `- ${event}`).join('\n')}` : '无'}`,
     `标题：\n${items.map((item, index) => `${index + 1}. [${cstDay(item.publishedAt)} ${item.source}] ${item.title}`).join('\n')}`,
@@ -234,7 +276,7 @@ export async function loadCompanies(env: Env): Promise<Company[]> {
 /** 到点该查新闻的公司，超期最久的排前面。 */
 export function dueForNews(companies: readonly Company[], checked: Record<string, number>, now: number, limit = NEWS_PER_RUN): Company[] {
   const overdue = (company: Company) => (now - (checked[company.code] ?? 0)) / (company.key ? KEY_INTERVAL : REST_INTERVAL)
-  return companies.filter((company) => overdue(company) >= 1).sort((a, b) => overdue(b) - overdue(a)).slice(0, limit)
+  return companies.filter((company) => company.listing && overdue(company) >= 1).sort((a, b) => overdue(b) - overdue(a)).slice(0, limit)
 }
 
 async function store(env: Env, items: readonly Item[], now: number) {
@@ -267,11 +309,12 @@ export async function collectSignals(env: Env, now: number): Promise<void> {
   await collect('a_notices', () => fetchNotices(companies, now - DAY, now))
   await collect('hk_notices', () => fetchHkNotices(companies))
   await collect('wires', () => wireItems(env, companies, since))
+  if (new Date(now).getUTCMinutes() < 15) await collect('trade', () => tradeItems(companies))
   await collect('news', async () => {
     const found: Item[] = []
     for (const company of dueForNews(companies, state.news, now)) {
       try {
-        found.push(...await fetchNews(company, company.key ? 'when:1d' : 'when:2d'))
+        found.push(...await fetchNews(company))
         state.news[company.code] = now
       } catch (error) {
         // 被限流或出错就停下，没查到的下一轮继续；已取到的照常入库。
@@ -306,7 +349,7 @@ export async function judgeSignals(env: Env, now: number): Promise<void> {
     const company = detail?.company
     try {
       const verdicts = await judge(env, {
-        name: rows[0]!.company, focus: company?.status === '池内', segment: company?.segment ?? '', hypothesis: company?.hypothesis ?? '', invalidation: company?.invalidation ?? '',
+        code, name: rows[0]!.company, focus: company?.status === '池内', segment: company?.segment ?? '', hypothesis: company?.hypothesis ?? '', invalidation: company?.invalidation ?? '',
       }, known.map(({ event }) => event), rows)
       signals += verdicts.length
       const picked = new Map(verdicts.map((verdict) => [verdict.index, verdict]))
