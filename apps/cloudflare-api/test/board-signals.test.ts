@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { dueForNews, isNewsNoise, isScanTime, itemId, keepNotice, mentions, parseVerdicts, runBoardSignals, type ScanState } from '../src/board-signals'
+import { dueForNews, isNewsNoise, isScanTime, itemId, keepNotice, matchTitle, mentions, parseVerdicts, runBoardSignals, type ScanState } from '../src/board-signals'
 
 const HOUR = 3_600_000
 const NOW = Date.UTC(2026, 11, 31, 2)
@@ -65,6 +65,7 @@ it('collects, filters and judges once, and never repeats a recorded title', asyn
   const review = prompts.find(({ model }) => model.includes('qwen'))!
   expect(review.text).toContain('甲矿 600001（重点标的）')
   expect(review.text).toContain('关键假设：锗涨价')
+  expect(prompts.every(({ text }) => text.includes('今天：2026-12-31'))).toBe(true)
   const state = JSON.parse((await env.DB.prepare("SELECT data_json FROM industry_research WHERE key = 'live:signal_scan'").first<{ data_json: string }>())!.data_json) as ScanState
   expect(state.sources).toMatchObject({ a_notices: { ok: true, found: 1 }, hk_notices: { ok: false, error: 'HTTP 403' }, wires: { ok: true, found: 1 }, news: { ok: true, found: 1 }, trade: { ok: false, error: 'HTTP 404' } })
 
@@ -114,6 +115,13 @@ it('checks key companies more often and takes the most overdue first', () => {
   const list = [company('rest', false), company('key', true), company('fresh', true)]
   expect(dueForNews(list, { rest: NOW - 25 * HOUR, key: NOW - 5 * HOUR, fresh: NOW - HOUR }, NOW).map(({ code }) => code)).toEqual(['key', 'rest'])
   expect(dueForNews(list, { rest: NOW - 23 * HOUR, key: NOW, fresh: NOW }, NOW)).toEqual([])
+})
+
+it('finds the right title when the model reports the wrong number', () => {
+  const titles = ['甲矿：为子公司提供8000万元担保', '甲矿及子公司新增债务逾期约28.15亿元', 'Acme wins $6.9 billion order']
+  expect(matchTitle('甲矿及子公司新增债务逾期约28.15亿元，占净资产454%', 1, titles)).toBe(2)
+  expect(matchTitle('甲矿及子公司新增债务逾期约28.15亿元', 2, titles)).toBe(2)
+  expect(matchTitle('Acme 拿下 69 亿美元订单', 3, titles)).toBe(3)
 })
 
 it('ignores malformed verdicts', () => {

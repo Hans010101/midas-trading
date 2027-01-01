@@ -188,7 +188,7 @@ const IMPORTANCE = ['P1', 'P2', 'P3']
 
 export const SYSTEM = `你是产业链研究员，从一家公司的新闻和公告标题里挑出真正的“信号”。宁缺毋滥，多数时候一条都没有。
 
-收：已经发生或公司、媒体明确报道的具体事实，并且影响这家公司的订单、产能、价格、份额、技术进度、业绩、股本，或它所在环节的供需。例如签下或中标有金额的订单、扩产投产、产品涨价或缺货、通过客户认证、新技术量产、业绩预告和财报、定增减持、并购、新药审批和临床结果、监管处罚或重大诉讼判决。
+收：已经发生或公司、媒体明确报道的具体事实，并且影响这家公司的订单、产能、价格、份额、技术进度、业绩、股本，或它所在环节的供需。例如签下或中标有金额的订单、扩产投产、产品涨价或缺货、通过客户认证、新技术量产、业绩预告和财报、定增减持、并购、新药审批和临床结果、监管处罚或重大诉讼判决、债务逾期、公司公布的月度或年度产销量。
 标题里既有股价涨跌又有具体事实的，按事实收；公司自己提价、调整扩产计划也算。
 不收：单纯的股价涨跌和资金流向、券商评级和目标价、行业综述和盘点、观点预测、人物采访、展会论坛、营销活动、社会责任、产品评测、常规治理事项、只是顺带提到这家公司的新闻、早就发生过的旧事。
 
@@ -206,10 +206,10 @@ export const REVIEW_MODEL = '@cf/qwen/qwen3.8-27b'
 export const REVIEW_SYSTEM = `你是产业链研究主管，复核助理从标题里初筛出来的信号，只留真正值得研究员今天看一眼的。通常砍掉一半以上，全部砍掉也正常。
 
 留下的每一条都要同时满足：
-1. 是最近两三天新发生的具体事实，不是旧闻、旧财报、年度盘点、累计回顾、观点或预测。
+1. 是最近两三天新发生或新公布的具体事实，不是旧闻、旧财报、年度盘点、累计回顾、观点或预测。
 2. 直接说这家公司，不是别的公司的事；这家公司只是客户、供应商或持股方时，要对它自己有实质影响才留。
 3. 满足其一：直接关系到“关键假设”或“失效条件”；改变所在环节的供需、价格、份额或技术进度；订单、投资、业绩变动相对公司规模明显不小；新药进入下一期临床或拿到关键审批。
-下面几类直接留，不必和关键假设有关：首次披露的业绩预告、业绩快报或财报（收入或利润同比变动两成以上，或扭亏、转亏）；公司或高管被立案、处罚、警示；新药临床试验或上市申请获受理、获批。
+下面几类直接留，不必和关键假设有关：首次披露的业绩预告、业绩快报或财报（收入或利润同比变动两成以上，或扭亏、转亏）；公司或高管被立案、处罚、警示；新药临床试验或上市申请获受理、获批；债务逾期或违约；公司新公布的月度、季度或年度产销量、交付量（刚结束的年度总量是新数据，不算旧闻、累计回顾或年度盘点）。
 “重点标的”放宽：只要是新的具体进展（新客户、新合作开发、新产品、订单、认证、临床推进、回购增减持）就留。
 砍掉：大公司的小事（对它的规模来说微不足道的订单、投资、回购）、常规融资和发债、人事、产品发布会和营销、客户在平台上的转账和单个代币的充提、合作意向和框架、没有数字也没有明确进展的说法、与“已记录”重复或只是后续报道的。标题没有点名这家公司的，不论初筛怎么说，一律砍掉。
 
@@ -225,8 +225,9 @@ export const REVIEW_SYSTEM = `你是产业链研究主管，复核助理从标�
 export type Profile = { code: string; name: string; focus: boolean; segment: string; hypothesis: string; invalidation: string }
 export type Verdict = { index: number; category: string; direction: string; importance: string; event: string }
 
-export function judgePrompt(profile: Profile, known: readonly string[], items: readonly Pick<Item, 'title' | 'source' | 'publishedAt'>[]): string {
+export function judgePrompt(profile: Profile, known: readonly string[], items: readonly Pick<Item, 'title' | 'source' | 'publishedAt'>[], now: number): string {
   return [
+    `今天：${cstDay(now)}`,
     `公司：${profile.name} ${profile.code}${profile.focus ? '（重点标的）' : ''}`, `所在环节：${profile.segment || '未分类'}`,
     `关键假设：${profile.hypothesis || '无'}`, `失效条件：${profile.invalidation || '无'}`,
     `已记录：${known.length ? `\n${known.map((event) => `- ${event}`).join('\n')}` : '无'}`,
@@ -249,14 +250,34 @@ export function parseVerdicts(content: string, count: number): Verdict[] {
   })
 }
 
+const pairs = (text: string) => {
+  const plain = text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+  return new Set(Array.from({ length: Math.max(0, plain.length - 1) }, (_, index) => plain.slice(index, index + 2)))
+}
+
+/** 初筛模型偶尔事情说对、序号报错，这里按文字重合度找回真正的标题；差距不明显就信它报的序号。 */
+export function matchTitle(event: string, index: number, titles: readonly string[]): number {
+  const wanted = pairs(event)
+  const score = (title: string) => {
+    const has = pairs(title)
+    return [...wanted].filter((pair) => has.has(pair)).length / (wanted.size || 1)
+  }
+  const scores = titles.map(score)
+  const best = Math.max(...scores)
+  return best >= 0.6 && scores[index - 1]! < best / 2 ? scores.indexOf(best) + 1 : index
+}
+
 /** 先用便宜的模型初筛，有候选时再用强一些的模型复核。 */
-export async function judge(env: Env, profile: Profile, known: readonly string[], items: readonly Item[]): Promise<Verdict[]> {
+export async function judge(env: Env, profile: Profile, known: readonly string[], items: readonly Item[], now = Date.now()): Promise<Verdict[]> {
   const ask = async (system: string, prompt: string, count: number, model: string) =>
     parseVerdicts((await invokeAi(env, { system, prompt, maxTokens: 2_000, temperature: 0, model })).content, count)
-  const first = await ask(SYSTEM, judgePrompt(profile, known, items), items.length, WORKERS_AI_MODEL)
+  const first = await ask(SYSTEM, judgePrompt(profile, known, items, now), items.length, WORKERS_AI_MODEL)
   if (!first.length) return []
-  const shortlist = first.map(({ index, event }) => ({ index, item: { ...items[index - 1]!, title: `${items[index - 1]!.title}（初筛：${event}）` } }))
-  const kept = await ask(REVIEW_SYSTEM, judgePrompt(profile, known, shortlist.map(({ item }) => item)), shortlist.length, REVIEW_MODEL)
+  const titles = items.map(({ title }) => title)
+  const shortlist = first.map((row) => ({ ...row, index: matchTitle(row.event, row.index, titles) }))
+    .filter(({ index }, at, all) => all.findIndex((other) => other.index === index) === at)
+    .map(({ index, event }) => ({ index, item: { ...items[index - 1]!, title: `${items[index - 1]!.title}（初筛：${event}）` } }))
+  const kept = await ask(REVIEW_SYSTEM, judgePrompt(profile, known, shortlist.map(({ item }) => item), now), shortlist.length, REVIEW_MODEL)
   return kept.map((verdict) => ({ ...verdict, index: shortlist[verdict.index - 1]!.index }))
 }
 
@@ -360,7 +381,7 @@ export async function judgeSignals(env: Env, now: number): Promise<void> {
     try {
       const verdicts = await judge(env, {
         code, name: rows[0]!.company, focus: company?.status === '池内', segment: company?.segment ?? '', hypothesis: company?.hypothesis ?? '', invalidation: company?.invalidation ?? '',
-      }, known.map(({ event }) => event), rows)
+      }, known.map(({ event }) => event), rows, now)
       signals += verdicts.length
       const picked = new Map(verdicts.map((verdict) => [verdict.index, verdict]))
       await env.DB.batch(rows.map(({ id }, index) => {
