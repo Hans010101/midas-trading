@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { dueForNews, isNewsNoise, itemId, keepNotice, mentions, parseVerdicts, runBoardSignals, type ScanState } from '../src/board-signals'
+import { dueForNews, isNewsNoise, isScanTime, itemId, keepNotice, mentions, parseVerdicts, runBoardSignals, type ScanState } from '../src/board-signals'
 
 const HOUR = 3_600_000
 const NOW = Date.UTC(2026, 11, 31, 2)
@@ -71,7 +71,10 @@ it('collects, filters and judges once, and never repeats a recorded title', asyn
   const calls = prompts.length
   urls = []
   await runBoardSignals(testEnv(), NOW + HOUR / 4)
+  expect(urls).toEqual([])
+  await runBoardSignals(testEnv(), NOW + HOUR)
   expect(prompts.length).toBe(calls)
+  expect(urls.some((url) => url.includes('np-anotice'))).toBe(true)
   expect(urls.some((url) => /np-listapi|yahoo/u.test(url))).toBe(false)
 })
 
@@ -80,7 +83,7 @@ it('stops asking for news when refused and retries a failed judgement a limited 
   run.mockRejectedValue(new Error('busy'))
   for (let turn = 0; turn < 3; turn += 1) {
     urls = []
-    await runBoardSignals(testEnv(), NOW + turn * HOUR / 4)
+    await runBoardSignals(testEnv(), NOW + turn * HOUR)
     expect(urls.filter((url) => /np-listapi|yahoo/u.test(url))).toHaveLength(1)
   }
   expect((await rows()).map(({ stage, attempts }) => [stage, attempts])).toEqual([['failed', 3], ['failed', 3]])
@@ -99,10 +102,17 @@ it('drops market noise and routine filings but keeps business events', () => {
   expect(itemId('A', '甲矿：签订 合同！')).toBe(itemId('A', '甲矿:签订合同'))
 })
 
+it('scans hourly by day and three times at night, Singapore time', () => {
+  const midnight = Date.UTC(2026, 11, 31, 16, 2)
+  const ticks = Array.from({ length: 96 }, (_, index) => midnight + index * HOUR / 4)
+  expect(ticks.filter(isScanTime).map((time) => new Date(time + 8 * HOUR).getUTCHours()))
+    .toEqual([0, 3, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21])
+})
+
 it('checks key companies more often and takes the most overdue first', () => {
   const company = (code: string, key: boolean) => ({ code, name: code, listing: 'usX', key })
   const list = [company('rest', false), company('key', true), company('fresh', true)]
-  expect(dueForNews(list, { rest: NOW - 25 * HOUR, key: NOW - 4 * HOUR, fresh: NOW - HOUR }, NOW).map(({ code }) => code)).toEqual(['key', 'rest'])
+  expect(dueForNews(list, { rest: NOW - 25 * HOUR, key: NOW - 5 * HOUR, fresh: NOW - HOUR }, NOW).map(({ code }) => code)).toEqual(['key', 'rest'])
   expect(dueForNews(list, { rest: NOW - 23 * HOUR, key: NOW, fresh: NOW }, NOW)).toEqual([])
 })
 

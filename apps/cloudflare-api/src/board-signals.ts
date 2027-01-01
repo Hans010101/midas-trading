@@ -12,11 +12,11 @@ const DAY = 24 * HOUR
 const STATE_KEY = 'live:signal_scan'
 const HEADERS = { 'user-agent': 'MidasTrading-News/1.0 (+https://midastrade.asia/news)' }
 
-// 每 15 分钟一轮：重点公司约 3 小时查一遍新闻，其余每天一遍。
-const NEWS_PER_RUN = 18
-const KEY_INTERVAL = 3 * HOUR
+// 重点公司约 4 小时查一遍新闻，其余每天一遍。
+const NEWS_PER_RUN = 70
+const KEY_INTERVAL = 4 * HOUR
 const REST_INTERVAL = DAY
-const JUDGE_PER_RUN = 14
+const JUDGE_PER_RUN = 50
 const TITLES_PER_CALL = 25
 const MAX_ATTEMPTS = 3
 
@@ -273,6 +273,13 @@ export async function loadCompanies(env: Env): Promise<Company[]> {
     ({ code, name, listing: quotes[code]?.[0] ?? '', key: status === '池内' || key.has(code) }))
 }
 
+/** 新加坡时间 8 点到 21 点每小时一轮，夜里只在 0、3、6 点各一轮。 */
+export function isScanTime(now: number): boolean {
+  const time = new Date(now + 8 * HOUR)
+  const hour = time.getUTCHours()
+  return time.getUTCMinutes() < 15 && ((hour >= 8 && hour <= 21) || hour % 3 === 0)
+}
+
 /** 到点该查新闻的公司，超期最久的排前面。 */
 export function dueForNews(companies: readonly Company[], checked: Record<string, number>, now: number, limit = NEWS_PER_RUN): Company[] {
   const overdue = (company: Company) => (now - (checked[company.code] ?? 0)) / (company.key ? KEY_INTERVAL : REST_INTERVAL)
@@ -306,25 +313,28 @@ export async function collectSignals(env: Env, now: number): Promise<void> {
       console.warn(JSON.stringify({ event: 'board_signals.source_failed', source: name, error: message(error) }))
     }
   }
-  await collect('a_notices', () => fetchNotices(companies, now - DAY, now))
-  await collect('hk_notices', () => fetchHkNotices(companies))
+  // 快讯只在站内匹配，每刻钟一次，免得被后来的挤掉；要联网的按整点来。
   await collect('wires', () => wireItems(env, companies, since))
-  if (new Date(now).getUTCMinutes() < 15) await collect('trade', () => tradeItems(companies))
-  await collect('news', async () => {
-    const found: Item[] = []
-    for (const company of dueForNews(companies, state.news, now)) {
-      try {
-        found.push(...await fetchNews(company))
-        state.news[company.code] = now
-      } catch (error) {
-        // 被限流或出错就停下，没查到的下一轮继续；已取到的照常入库。
-        if (!found.length) throw error
-        console.warn(JSON.stringify({ event: 'board_signals.news_stopped', error: message(error) }))
-        break
+  if (isScanTime(now)) {
+    await collect('a_notices', () => fetchNotices(companies, now - DAY, now))
+    await collect('hk_notices', () => fetchHkNotices(companies))
+    await collect('trade', () => tradeItems(companies))
+    await collect('news', async () => {
+      const found: Item[] = []
+      for (const company of dueForNews(companies, state.news, now)) {
+        try {
+          found.push(...await fetchNews(company))
+          state.news[company.code] = now
+        } catch (error) {
+          // 被限流或出错就停下，没查到的下一轮继续；已取到的照常入库。
+          if (!found.length) throw error
+          console.warn(JSON.stringify({ event: 'board_signals.news_stopped', error: message(error) }))
+          break
+        }
       }
-    }
-    return found
-  })
+      return found
+    })
+  }
   await env.DB.prepare('INSERT OR REPLACE INTO industry_research (key, data_json, updated_at) VALUES (?, ?, ?)')
     .bind(STATE_KEY, JSON.stringify(state), now).run()
 }
@@ -372,5 +382,5 @@ export async function judgeSignals(env: Env, now: number): Promise<void> {
 
 export async function runBoardSignals(env: Env, now: number): Promise<void> {
   await collectSignals(env, now)
-  await judgeSignals(env, now)
+  if (isScanTime(now)) await judgeSignals(env, now)
 }
